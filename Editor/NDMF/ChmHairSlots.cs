@@ -19,8 +19,11 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             this.baseTexture = baseTexture;
         }
 
+        // 参照（ReferenceEquals）では比べない: MaxSize やミップマップを変えて再インポートすると、Unity はテクスチャの C# 側の
+        // オブジェクトを作り直すことがあり、マテリアルが返すテクスチャとコンポーネントの編集が持つテクスチャが同じ ID の別オブジェクトになる。
+        // 参照で比べると結果を引き当てられず、そのテクスチャだけプレビューが外れる
         public bool Equals(TextureUnit other) =>
-            ReferenceEquals(source, other.source) && ReferenceEquals(baseTexture, other.baseTexture);
+            IdOf(source) == IdOf(other.source) && IdOf(baseTexture) == IdOf(other.baseTexture);
 
         public override bool Equals(object obj) => obj is TextureUnit other && Equals(other);
 
@@ -28,10 +31,11 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         {
             unchecked
             {
-                int h = ReferenceEquals(source, null) ? 0 : source.GetInstanceID();
-                return h * 397 ^ (ReferenceEquals(baseTexture, null) ? 0 : baseTexture.GetInstanceID());
+                return IdOf(source) * 397 ^ IdOf(baseTexture);
             }
         }
+
+        private static int IdOf(Texture2D texture) => ReferenceEquals(texture, null) ? 0 : texture.GetInstanceID();
 
         /// <summary>
         /// 結果の鍵のハッシュに土台を畳む: 土台の個体と更新回数（髪ツールが作り直すと別の個体か別の回数になる）。土台が無ければそのまま
