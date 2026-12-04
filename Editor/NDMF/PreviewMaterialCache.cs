@@ -23,9 +23,11 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             private readonly int _materialCrc;
             private readonly string _propertyName;
             private readonly int _textureId;
+            private readonly bool _removeColorAdjust;
 
-            internal Key(int owner, Material material, string propertyName, Texture replacedTexture)
+            internal Key(int owner, Material material, string propertyName, Texture replacedTexture, bool removeColorAdjust = false)
             {
+                _removeColorAdjust = removeColorAdjust;
                 _owner = owner;
                 _materialId = material.GetInstanceID();
                 // 元マテリアルを編集したら別の複製にする（変更回数は Undo で戻したときに増えないことがあるので、中身で見る）
@@ -36,7 +38,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
 
             public bool Equals(Key other) =>
                 _owner == other._owner && _materialId == other._materialId && _materialCrc == other._materialCrc
-                && _propertyName == other._propertyName && _textureId == other._textureId;
+                && _propertyName == other._propertyName && _textureId == other._textureId
+                && _removeColorAdjust == other._removeColorAdjust;
 
             public override bool Equals(object obj) => obj is Key other && Equals(other);
 
@@ -49,6 +52,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     h = h * 397 ^ _materialCrc;
                     h = h * 397 ^ (_propertyName != null ? _propertyName.GetHashCode() : 0);
                     h = h * 397 ^ _textureId;
+                    h = h * 397 ^ (_removeColorAdjust ? 1 : 0);
                     return h;
                 }
             }
@@ -106,13 +110,17 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         /// material の複製（保存しない）を借りる。メインの propertyName と、同じ replacedTexture を参照する他のプロパティに rt を差し込む。
         /// owner は借りる側の識別（同じ owner の新旧のノードだけが複製を共有する。OwnerOf で作る）
         /// </summary>
-        internal static Lease Acquire(int owner, Material material, string propertyName, Texture replacedTexture, RenderTexture rt, string nameSuffix)
+        internal static Lease Acquire(
+            int owner, Material material, string propertyName, Texture replacedTexture, RenderTexture rt, string nameSuffix, bool removeColorAdjust = false)
         {
-            var key = new Key(owner, material, propertyName, replacedTexture);
+            // 色調補正を外す複製は外さない複製と別にする（同じ鍵だと、焼き込みの設定を切り替えても外したままの複製が使い回される）
+            var key = new Key(owner, material, propertyName, replacedTexture, removeColorAdjust);
             if (!s_entries.TryGetValue(key, out var entry) || entry.clone == null)
             {
                 var clone = MaterialCloner.Clone(material, nameSuffix);
                 clone.hideFlags = HideFlags.HideAndDontSave;
+                // 結果 RT に色調補正を焼き込んであるので、複製の色調補正は外す（二重に掛けない）
+                if (removeColorAdjust) Pipeline.LilColorAdjust.RemoveFrom(clone);
                 var properties = new List<string> { propertyName };
                 // 同じテクスチャを参照する他のプロパティも差し替える（ビルド・書き出しと同じ）。
                 // Poiyomi のロック済みマテリアルで _MainTex を改名してアニメートにすると、シェーダーは _MainTex_<名前> を読むため

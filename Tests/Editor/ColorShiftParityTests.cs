@@ -205,6 +205,40 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
+        public void 塗りつぶしを変えても_GPU_と_CPU_が一致する()
+        {
+            var src = RandomLinearPixels(9);
+            var mask = MaskBytes();
+            var srcTex = MakeSource(src);
+            var maskTex = MakeMask(mask);
+            foreach (float fill in new[] { 0.3f, 1f })
+            {
+                var p = Params(new Color(0.95f, 0.45f, 0.55f), 0.25f, 0.85f);
+                p.fill = fill;
+                p.gamma = 0.7f;
+                AssertParity(src, mask, RunGpu(srcTex, maskTex, p), p);
+            }
+        }
+
+        [Test]
+        public void 塗りつぶし1なら描き込みも陰影も消えて新しい色そのものになる()
+        {
+            var target = new Color(0.95f, 0.45f, 0.55f);
+            var p = Params(target, 0.25f, 0.85f);
+            p.fill = 1f;
+            // ガンマは新しい色の側には掛けない（見本の色そのもの）
+            p.gamma = 0.7f;
+            var expected = target.linear;
+            foreach (var src in RandomLinearPixels(10))
+            {
+                var c = ColorShiftCpu.ShiftLinear(src, 1f, p);
+                Assert.That(c.r, Is.EqualTo(expected.r).Within(2e-3f));
+                Assert.That(c.g, Is.EqualTo(expected.g).Within(2e-3f));
+                Assert.That(c.b, Is.EqualTo(expected.b).Within(2e-3f));
+            }
+        }
+
+        [Test]
         public void ガンマを変えても_GPU_と_CPU_が一致する()
         {
             var src = RandomLinearPixels(4);

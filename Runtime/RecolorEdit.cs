@@ -58,6 +58,18 @@ namespace Nekoare.ClickRecolor
         /// 種が 1 つなら効かない。連結（groupId）の編集では、false なら全メンバーで 1 つの分布を共有し、true ならメンバーごとに取る
         /// </summary>
         public bool perSeedStats = true;
+        /// <summary>
+        /// このパーツだけ: 選んだパーツの三角形を別のサブメッシュへ移し、元マテリアルとテクスチャの複製で描く（同じ画素を指す他のパーツに広げない）。
+        /// 移す三角形は保存せず、マスクと同じく種から毎回求める（SplitSelection）。三角形の番号で持つと、アバターの更新で並びが変わったときにずれるうえ、
+        /// アバターが Prefab のときに要素ごとが上書きになるため。
+        /// 設計 docs/plans/2026-12-02-tocolo-part-split-design.md
+        /// </summary>
+        public bool separatePart;
+        /// <summary>
+        /// 分けたパーツのテクスチャの大きさ。切り出し（使う UV の四角だけ）にしないのは、lilToon などはマスク類もメインと同じ UV で読むので、
+        /// メインだけ切り出して UV か Tiling/Offset を変えるとマスクの位置がずれるため。縮めるだけなら UV もマスクも触らずに済む
+        /// </summary>
+        public SplitTextureScale separateTextureScale = SplitTextureScale.Half;
 
         // ── なぞって調整（パーツモードだけで使う。設計 docs/plans/2026-10-25-tocolo-paint-select-design.md）──
         /// <summary>
@@ -121,6 +133,11 @@ namespace Nekoare.ClickRecolor
         /// 選択内の [p05, p95] を目標の明るさ範囲いっぱいへリマップする。色 1・色 2 で共通
         /// </summary>
         [Range(0f, 1f)] public float shadingStretch;
+        /// <summary>
+        /// 塗りつぶし。0 なら従来どおり（元の描き込み・陰影を残す）、1 なら範囲を新しい色そのもの（グラデーションならその位置の色）で塗る。
+        /// 途中は結果と新しい色を混ぜる。ガンマは新しい色の側に掛けない（見本の色そのものにするため）。色 1・色 2 で共通
+        /// </summary>
+        [Range(0f, 1f)] public float fill;
         /// <summary>
         /// 元のグラデーションを打ち消す（実験的。ユーザー要望 2026-09-29）: 選択範囲を上下（グラデーション ON なら箱の向き）の帯に分け、
         /// 帯ごとの明るさの幅で目標へ写す。根元〜毛先の明暗差が消え、帯の中の陰影は残る

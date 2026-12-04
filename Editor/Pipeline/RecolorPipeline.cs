@@ -28,6 +28,16 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// null・空ならグラデーションは効かない
         /// </summary>
         public IReadOnlyList<Renderer> renderers;
+        /// <summary>
+        /// 色を変える前に元テクスチャへ焼き込む色調補正（lilToon。null なら焼かない）。土台（baseTexture）があるときは使わない
+        /// （土台は髪ツールの出力で、そのマテリアルの色調補正は髪ツール側の話のため）。統計は RebaseStats に同じ値を渡して取り直しておくこと
+        /// </summary>
+        public LilColorAdjust colorAdjust;
+        /// <summary>
+        /// グラデーションの位置マップ・毛先マップに描く三角形の絞り込み（「このパーツだけ」で分けたテクスチャ用。null なら全部描く）。
+        /// 同じ UV を使う別のパーツの位置で色が混ざらないようにする
+        /// </summary>
+        public TriangleFilter triangleFilter;
     }
 
     /// <summary>
@@ -156,6 +166,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         private static readonly int StrengthId = Shader.PropertyToID("_Strength");
         private static readonly int DarkEndRatio2Id = Shader.PropertyToID("_DarkEndRatio2");
         private static readonly int GammaId = Shader.PropertyToID("_Gamma");
+        private static readonly int FillId = Shader.PropertyToID("_Fill");
         private static readonly int Gamma2Id = Shader.PropertyToID("_Gamma2");
         private static readonly int Strength2Id = Shader.PropertyToID("_Strength2");
         private static readonly int LP05Id = Shader.PropertyToID("_LP05");
@@ -193,6 +204,13 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         private static readonly int LayerHeightId = Shader.PropertyToID("LayerHeight");
         private static readonly int UseLayerId = Shader.PropertyToID("UseLayer");
         private static int s_kernelMatch;
+        private static int s_kernelLilColorAdjust;
+        private static readonly int AdjustHsvgId = Shader.PropertyToID("AdjustHSVG");
+        private static readonly int AdjustGradationId = Shader.PropertyToID("AdjustGradation");
+        private static readonly int AdjustGradationStrengthId = Shader.PropertyToID("AdjustGradationStrength");
+        private static readonly int UseAdjustGradationId = Shader.PropertyToID("UseAdjustGradation");
+        private static readonly int AdjustMaskId = Shader.PropertyToID("AdjustMask");
+        private static readonly int UseAdjustMaskId = Shader.PropertyToID("UseAdjustMask");
         private static readonly int MatchLCurveId = Shader.PropertyToID("_MatchLCurve");
         private static readonly int MatchTargetBandsId = Shader.PropertyToID("_MatchTargetBands");
         private static readonly int MatchRefBandsId = Shader.PropertyToID("_MatchRefBands");
@@ -218,6 +236,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                         s_kernelComposite = s_shader.FindKernel("CSComposite");
                         s_kernelOverlayOpacity = s_shader.FindKernel("CSOverlayOpacity");
                         s_kernelMatch = s_shader.FindKernel("CSMatch");
+                        s_kernelLilColorAdjust = s_shader.FindKernel("CSLilColorAdjust");
                     }
                 }
                 return s_shader;
@@ -421,6 +440,9 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                     for (int i = 1; i < seedMasks.Count; i++) Morphology.Max(mask, seedMasks[i]);
                     // 色の読み戻しは 1 回にまとめ、マスクは種ごとの範囲だけ読む（1 つずつ Compute するのと同じ結果）
                     var partStats = SelectionStats.ComputeParts(statsSource, seedMasks, seedBounds);
+                    // 部分は順に前の部分の結果の上に掛かる（ApplyJobs）。重なる所（同じ UV を使う別のパーツを両方種にしたとき等）を残すと
+                    // 色変えが 2 回掛かるので、後の部分から先の部分の範囲を引いて、重なりは先の部分だけで変換する。統計は引く前の範囲で取ってある
+                    SubtractEarlierParts(seedMasks);
                     parts = new List<EditJob.Part>(seedMasks.Count);
                     for (int i = 0; i < seedMasks.Count; i++)
                     {
@@ -618,6 +640,35 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             };
         }
 
+        /// <summary>masks[i]（i ≥ 1）から masks[0..i−1] の範囲を引く（masks[i] × (1 − それまでの最大値)）。同じ大きさであること</summary>
+        private static void SubtractEarlierParts(List<RenderTexture> masks)
+        {
+            if (masks == null || masks.Count < 2) return;
+            var covered = MaskTextures.Create(masks[0].width, masks[0].height, "ClickRecolor_PartsCovered");
+            try
+            {
+                Graphics.CopyTexture(masks[0], covered);
+                for (int i = 1; i < masks.Count; i++)
+                {
+                    var original = MaskTextures.Create(masks[i].width, masks[i].height, "ClickRecolor_PartOriginal");
+                    try
+                    {
+                        Graphics.CopyTexture(masks[i], original);
+                        Morphology.Subtract(masks[i], covered);
+                        Morphology.Max(covered, original);
+                    }
+                    finally
+                    {
+                        MaskTextures.Destroy(original);
+                    }
+                }
+            }
+            finally
+            {
+                MaskTextures.Destroy(covered);
+            }
+        }
+
         /// <summary>
         /// 連結（groupId）の全メンバーで明るさの統計を共有する編集か: 連結あり・各点の色を揃えない（perSeedStats = false）・目標色あり。
         /// 目標色が未設定の編集（ハイライト中だけプレビューに入る）は、ビルドと結果を揃えるため共有に入れない。
@@ -672,18 +723,20 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         }
 
         /// <summary>
-        /// 土台 baseTexture の上に掛けるための Job の一覧: 範囲マスクはそのまま、各部分の明るさの統計（と帯の統計）を土台から取り直した新しい Job。
+        /// 土台 baseTexture（または色調補正 colorAdjust を焼き込んだ元テクスチャ）の上に掛けるための Job の一覧:
+        /// 範囲マスクはそのまま、各部分の明るさの統計（と帯の統計）を土台から取り直した新しい Job。
         /// 統計を元テクスチャのままにすると、土台で明るさが変わっていたとき陰影の写し方がずれる。
         /// 画像入り（統計は画像から取る）・重ね貼り（テクスチャを変えない）の Job は元のまま。PrepareJob が返した Job と部分の一覧は
         /// MaskCache の持ち物なので書き換えない。baseTexture が null なら jobs をそのまま返す。
         /// 連結の統計を共有するなら、この後で ShareGroupStats に渡す
         /// </summary>
         internal static List<EditJob> RebaseStats(
-            IReadOnlyList<EditJob> jobs, Texture baseTexture, Texture2D sourceAsset, int size, MaskContext context = null)
+            IReadOnlyList<EditJob> jobs, Texture baseTexture, Texture2D sourceAsset, int size, MaskContext context = null,
+            LilColorAdjust colorAdjust = null)
         {
             var result = new List<EditJob>(jobs?.Count ?? 0);
             if (jobs == null) return result;
-            if (baseTexture == null || sourceAsset == null)
+            if (baseTexture == null && colorAdjust == null || sourceAsset == null)
             {
                 result.AddRange(jobs);
                 return result;
@@ -700,7 +753,9 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                         result.Add(job);
                         continue;
                     }
-                    work ??= CreateBaseWorkTexture(baseTexture, sourceAsset, size);
+                    work ??= baseTexture != null
+                        ? CreateBaseWorkTexture(baseTexture, sourceAsset, size)
+                        : ApplyLilColorAdjust(CreateSourceWorkTexture(sourceAsset, size), colorAdjust, sourceAsset, useMipMap: false);
                     if (work == null)
                     {
                         result.Add(job);
@@ -1325,7 +1380,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             // ping-pong のどちらが最後になっても結果をそのまま返せるよう、最初からミップ付きで作る（結果を写し直さない）
             var work = input.baseTexture != null
                 ? CreateBaseWorkTexture(input.baseTexture, input.sourceAsset, input.workingSize, useMipMap: true)
-                : CreateSourceWorkTexture(input.sourceAsset, input.workingSize, useMipMap: true);
+                : ApplyLilColorAdjust(CreateSourceWorkTexture(input.sourceAsset, input.workingSize, useMipMap: true),
+                    input.colorAdjust, input.sourceAsset, useMipMap: true);
             if (work == null) return null;
             // グラデーションの編集があるときだけ位置マップを取る（作業 RT と同じ大きさ。PositionMap のキャッシュ所有なので解放しない）
             RenderTexture positionMap = null;
@@ -1333,7 +1389,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             {
                 // はみ出し幅（パディング）の画素まで位置を埋める（最大のはみ出し幅＋2 回の膨張）
                 positionMap = PositionMap.GetOrBuild(
-                    input.root, input.renderers, input.sourceAsset, work.width, work.height, FillIterations(input.jobs));
+                    input.root, input.renderers, input.sourceAsset, work.width, work.height, FillIterations(input.jobs), input.triangleFilter);
             }
             // 土台（他のツールが先に加工した髪）の上には、お手本に合わせる編集を掛けない: 対象の統計は元テクスチャで取っているので、
             // 土台で色が変わっていると写し方がずれる（髪ツールの髪は対象外にしている）
@@ -1349,7 +1405,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         {
             if (input == null || input.root == null || input.renderers == null) return null;
             int fill = FillIterations(input.jobs);
-            return edit => TipMap.GetOrBuild(input.root, input.renderers, input.sourceAsset, width, height, fill, edit.gradientTipTop);
+            return edit => TipMap.GetOrBuild(input.root, input.renderers, input.sourceAsset, width, height, fill, edit.gradientTipTop, input.triangleFilter);
         }
 
         /// <summary>
@@ -1479,7 +1535,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                             continue;
                         }
                         // 部分（種ごとに色を揃えるなら種ごと）を順に、その部分の統計で変換する。
-                        // 後の部分が前の部分を上書きしてよい（種ごとのマスクは通常重ならない）
+                        // 後の部分は前の部分の結果の上に掛かるので、重なりは PrepareJob で先の部分にだけ残してある（SubtractEarlierParts）
                         foreach (var part in job.ShiftParts)
                         {
                             var p = ParamsFor(job.edit, part.stats, tipMapOf);
@@ -1599,6 +1655,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             shader.SetVector(TargetOklchId, p.targetOklch);
             shader.SetFloat(DarkEndRatioId, p.darkEndRatio);
             shader.SetFloat(GammaId, p.gamma);
+            shader.SetFloat(FillId, p.fill);
             // 色 2 側はグラデーションのときだけ使うが、前の値が残らないよう常に入れる
             shader.SetFloat(Gamma2Id, p.gamma2);
             shader.SetFloat(LToTargetId, p.lToTarget);
@@ -1789,7 +1846,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         internal static RenderTexture GetPositionMapIfNeeded(PipelineInput input, int width, int height)
         {
             if (input == null || input.root == null || input.renderers == null || !(HasGradient(input.jobs) || HasFlatten(input.jobs))) return null;
-            return PositionMap.GetOrBuild(input.root, input.renderers, input.sourceAsset, width, height, FillIterations(input.jobs));
+            return PositionMap.GetOrBuild(input.root, input.renderers, input.sourceAsset, width, height, FillIterations(input.jobs), input.triangleFilter);
         }
 
         // ── 作業 RT ──
@@ -1829,6 +1886,43 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             {
                 handle?.Dispose();
             }
+        }
+
+        /// <summary>
+        /// work（元テクスチャの作業 RT）に色調補正 adjust を焼き込んだ新しい作業 RT を返し、work は破棄する。adjust が null・work が null なら work をそのまま返す。
+        /// 新しい RT のサンプラ設定は元テクスチャ samplerFrom から取る（CreateSourceWorkTexture と同じ）
+        /// </summary>
+        internal static RenderTexture ApplyLilColorAdjust(RenderTexture work, LilColorAdjust adjust, Texture2D samplerFrom, bool useMipMap)
+        {
+            if (work == null || adjust == null) return work;
+            var shader = Compute;
+            if (shader == null) return work;
+            var dst = CreateWorkTexture(work.width, work.height, "ClickRecolor_Work", samplerFrom, useMipMap);
+            try
+            {
+                shader.SetTexture(s_kernelLilColorAdjust, SrcId, work);
+                shader.SetTexture(s_kernelLilColorAdjust, DstId, dst);
+                shader.SetInt(WidthId, dst.width);
+                shader.SetInt(HeightId, dst.height);
+                shader.SetVector(AdjustHsvgId, adjust.hsvg);
+                bool gradation = adjust.gradation != null && adjust.gradationStrength != 0f;
+                // 使わないときもテクスチャは何か束縛する（未束縛の Texture2D は Dispatch で警告になる）
+                shader.SetTexture(s_kernelLilColorAdjust, AdjustGradationId, gradation ? adjust.gradation : Texture2D.blackTexture);
+                shader.SetFloat(AdjustGradationStrengthId, adjust.gradationStrength);
+                shader.SetInt(UseAdjustGradationId, gradation ? 1 : 0);
+                shader.SetTexture(s_kernelLilColorAdjust, AdjustMaskId, adjust.mask != null ? adjust.mask : Texture2D.whiteTexture);
+                shader.SetInt(UseAdjustMaskId, adjust.mask != null ? 1 : 0);
+                shader.Dispatch(s_kernelLilColorAdjust, Groups(dst.width), Groups(dst.height), 1);
+            }
+            catch
+            {
+                // work の持ち主はここ（呼び出し側は戻り値しか持たない）なので、失敗したときも破棄する
+                DestroyWorkTexture(dst);
+                DestroyWorkTexture(work);
+                throw;
+            }
+            DestroyWorkTexture(work);
+            return dst;
         }
 
         /// <summary>
@@ -1905,6 +1999,55 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             };
             rt.Create();
             return rt;
+        }
+
+        /// <summary>
+        /// source を縦横 divisor 分の 1 に縮めた新しい作業 RT（mip 付き・呼び出し側の所有。DestroyWorkTexture で破棄）。source は破棄しない。
+        /// 「このパーツだけ」の画質: 色を変えるのは元の大きさで行い、結果だけ縮める（作業の大きさごと縮めると、はみ出し幅が元のテクスチャの上で広がって
+        /// 隣の色まで選択に入り、明るさの統計＝見た目が変わる）
+        /// </summary>
+        internal static RenderTexture Downscale(RenderTexture source, int divisor, Texture samplerFrom)
+        {
+            if (source == null || divisor <= 1) return null;
+            var dst = CreateWorkTexture(Mathf.Max(1, source.width / divisor), Mathf.Max(1, source.height / divisor), "ClickRecolor_Work", samplerFrom, useMipMap: true);
+            BlitByHalves(source, dst);
+            dst.GenerateMips();
+            return dst;
+        }
+
+        /// <summary>
+        /// source を dst の大きさにして写す。縮めるときは半分ずつ Blit する
+        /// （Blit のバイリニアは 2×2 画素しか見ないので、一度に 1/4 以下へ縮めると間の画素を飛ばしてざらつく）
+        /// </summary>
+        internal static void BlitByHalves(Texture source, RenderTexture dst)
+        {
+            if (source == null || dst == null) return;
+            var previous = RenderTexture.active;
+            RenderTexture owned = null;
+            try
+            {
+                Texture current = source;
+                int width = source.width, height = source.height;
+                while (width / 2 >= dst.width && height / 2 >= dst.height && (width / 2 > dst.width || height / 2 > dst.height))
+                {
+                    width /= 2;
+                    height /= 2;
+                    var half = RenderTexture.GetTemporary(new RenderTextureDescriptor(width, height, dst.format, 0)
+                    {
+                        sRGB = false, useMipMap = false, autoGenerateMips = false, msaaSamples = 1,
+                    });
+                    Graphics.Blit(current, half);
+                    if (owned != null) RenderTexture.ReleaseTemporary(owned);
+                    owned = half;
+                    current = half;
+                }
+                Graphics.Blit(current, dst);
+            }
+            finally
+            {
+                if (owned != null) RenderTexture.ReleaseTemporary(owned);
+                RenderTexture.active = previous;
+            }
         }
 
         /// <summary>CreateWorkTexture・Run で得た RT を解放して破棄する（null は無視）</summary>

@@ -69,6 +69,16 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     warned = true;
                 }
             }
+            // 「このパーツだけ」: 古い有料版は分ける指定を知らずに元テクスチャへ焼くので、同じ画素を使う全パーツの色が変わる
+            if ((supportedFeatures & RecolorBuildHook.FeatureSplit) == 0)
+            {
+                var component = FindFirstWithSplitEdit(avatarRoot);
+                if (component != null)
+                {
+                    ErrorReport.ReportError(Locales.L, ErrorSeverity.NonFatal, "Error:ProOutdatedSplit", component);
+                    warned = true;
+                }
+            }
             if (orderSupported && (supportedFeatures & RecolorBuildHook.FeatureChmHair) == 0)
             {
                 var component = FindFirstWithHairEdit(avatarRoot, orderSupported);
@@ -89,6 +99,19 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 foreach (var edit in component.edits)
                 {
                     if (RecolorPreview.IsPreviewTarget(edit) && Decal.DecalOverlayMaterial.UseOverlay(component, edit)) return component;
+                }
+            }
+            return null;
+        }
+
+        private static ClickRecolor FindFirstWithSplitEdit(GameObject avatarRoot)
+        {
+            foreach (var component in avatarRoot.GetComponentsInChildren<ClickRecolor>(true))
+            {
+                if (component == null || !component.applyOnBuild || component.edits == null) continue;
+                foreach (var edit in component.edits)
+                {
+                    if (RecolorPreview.IsPreviewTarget(edit) && Split.SplitSelection.IsSeparating(edit)) return component;
                 }
             }
             return null;

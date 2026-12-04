@@ -40,6 +40,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 h = h * 31 + edit.cleanupRadius;
                 h = h * 31 + edit.padding;
                 h = h * 31 + (edit.perSeedStats ? 1 : 0);
+                h = h * 31 + (edit.separatePart ? 1 : 0);
+                h = h * 31 + (int)edit.separateTextureScale;
                 // なぞって調整。なぞっている間は中身（paintAdjust）を書かず番号だけ振り直すので、番号も畳む
                 h = h * 31 + edit.paintAdjustRevision;
                 h = h * 31 + Masks.PaintAdjustStore.DataHash(edit.paintAdjustData);
@@ -126,6 +128,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 h = h * 31 + edit.hueRetain.GetHashCode();
                 h = h * 31 + edit.strength.GetHashCode();
                 h = h * 31 + edit.shadingStretch.GetHashCode();
+                h = h * 31 + edit.fill.GetHashCode();
                 if (edit.flattenBase) h = h * 31 + edit.flattenStrength.GetHashCode();
                 if (edit.matchEnabled)
                 {

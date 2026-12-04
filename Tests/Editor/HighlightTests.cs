@@ -47,10 +47,10 @@ namespace Nekoare.ClickRecolor.Tests
 
         private static bool Selected(int x) => x < Size / 2;
 
-        private RenderTexture MakeSource()
+        private RenderTexture MakeSource(Color color)
         {
             var pixels = new Color[Size * Size];
-            for (int i = 0; i < pixels.Length; i++) pixels[i] = Gray;
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = color;
             var tex = new Texture2D(Size, Size, TextureFormat.RGBAFloat, false, true)
             {
                 filterMode = FilterMode.Point,
@@ -115,9 +115,11 @@ namespace Nekoare.ClickRecolor.Tests
             }
         }
 
-        private Color[] Run()
+        private Color[] Run() => Run(Gray);
+
+        private Color[] Run(Color source)
         {
-            var src = MakeSource();
+            var src = MakeSource(source);
             var mask = MakeMask();
             var dst = RecolorPipeline.CreateWorkTexture(Size, Size, "HighlightTests_Dst");
             _works.Add(dst);
@@ -126,7 +128,7 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
-        public void マスク1の画素は橙の方へ動く()
+        public void マスク1の画素は橙の方へ色が寄る()
         {
             var result = Run();
             for (int y = 0; y < Size; y++)
@@ -135,10 +137,70 @@ namespace Nekoare.ClickRecolor.Tests
                 {
                     if (!Selected(x)) continue;
                     var c = result[y * Size + x];
-                    Assert.That(c.r, Is.GreaterThan(Gray.r + 0.01f), $"({x},{y})のRが増えていません");
-                    Assert.That(c.b, Is.LessThan(Gray.b - 0.01f), $"({x},{y})のBが減っていません");
+                    // 明るさもずらすので、R・B の値そのものではなく R と B の差（橙らしさ）で見る
+                    Assert.That(c.r - c.b, Is.GreaterThan(Gray.r - Gray.b + 0.01f), $"({x},{y})が橙の方へ寄っていません");
                 }
             }
+        }
+
+        [Test]
+        public void 明るい画素の縞は濃い色にする()
+        {
+            var white = new Color(1f, 1f, 1f, 1f);
+            var result = Run(white);
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                {
+                    if (!Selected(x)) continue;
+                    var c = result[y * Size + x];
+                    Assert.That(c.r, Is.LessThan(0.99f), $"({x},{y})が暗くなっていません");
+                    // 橙なら R が残って B が大きく減る。紺なら B のほうが残る
+                    Assert.That(c.b, Is.GreaterThan(c.r), $"({x},{y})が紺の方へ動いていません");
+                }
+            }
+        }
+
+        [Test]
+        public void 暗い画素の縞は今までどおり橙にする()
+        {
+            var dark = new Color(0.05f, 0.05f, 0.05f, 1f);
+            var result = Run(dark);
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                {
+                    if (!Selected(x)) continue;
+                    var c = result[y * Size + x];
+                    Assert.That(c.r, Is.GreaterThan(c.b + 0.01f), $"({x},{y})が橙の方へ動いていません");
+                }
+            }
+        }
+
+        [Test]
+        public void 縞の色と似た下地でも縞の所は明るさが変わる()
+        {
+            // 淡いピンク（sRGB (0.93, 0.55, 0.55)）。橙と色相も明るさも近い
+            var pink = new Color(0.855f, 0.263f, 0.263f, 1f);
+            var result = Run(pink);
+            float before = Lightness(pink);
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                {
+                    if (!Selected(x)) continue;
+                    Assert.That(Lightness(result[y * Size + x]), Is.LessThan(before - 0.03f), $"({x},{y})の明るさが変わっていません");
+                }
+            }
+        }
+
+        /// <summary>線形 RGB の Oklab L</summary>
+        private static float Lightness(Color c)
+        {
+            float l = 0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b;
+            float m = 0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b;
+            float s = 0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b;
+            return 0.2104542553f * Mathf.Pow(l, 1f / 3f) + 0.7936177850f * Mathf.Pow(m, 1f / 3f) - 0.0040720468f * Mathf.Pow(s, 1f / 3f);
         }
 
         [Test]

@@ -26,6 +26,8 @@ namespace Nekoare.ClickRecolor.Editor.Colors
         public float hDominant;
         /// <summary>陰影の強調（L のリマップ側の重みの下限）。compute の _ShadingStretch。色 1・色 2 で共通</summary>
         public float shadingStretch;
+        /// <summary>塗りつぶし（0 = 従来、1 = 新しい色そのもの）。compute の _Fill。色 1・色 2 で共通</summary>
+        public float fill;
         /// <summary>「元のグラデーションを打ち消す」の帯の統計（null なら使わない）。GPU だけが使う（CPU 版は未対応・実験的）</summary>
         public BandStats bands;
         /// <summary>打ち消す強さ（全体の統計と帯の統計を混ぜる割合）</summary>
@@ -101,6 +103,7 @@ namespace Nekoare.ClickRecolor.Editor.Colors
                 lP95 = stats.lP95,
                 hDominant = stats.hDominant,
                 shadingStretch = edit.shadingStretch,
+                fill = edit.fill,
             };
         }
 
@@ -181,6 +184,11 @@ namespace Nekoare.ClickRecolor.Editor.Colors
             }
 
             Vector3 shifted = ApplyGamma(ShiftToTargetLinear(new Vector3(srcLinear.r, srcLinear.g, srcLinear.b), targetLch, darkEndRatio, p), gamma);
+            if (p.fill > 0f)
+            {
+                Vector3 flat = OklabConverter.SRGBToLinear(OklabConverter.OklchToSRGBGamutMapped(targetLch));
+                shifted = Vector3.Lerp(shifted, flat, Mathf.Clamp01(p.fill));
+            }
             return new Color(
                 srcLinear.r + (shifted.x - srcLinear.r) * w,
                 srcLinear.g + (shifted.y - srcLinear.g) * w,

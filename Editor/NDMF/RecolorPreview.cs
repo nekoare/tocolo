@@ -247,6 +247,10 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             var leases = new List<PreviewMaterialCache.Lease>();
             // ハイライトを掛けた RT（ノード所有。キャッシュしない）
             var owned = new List<RenderTexture>();
+            // 「このパーツだけ」で分けたメッシュ（SplitMeshCache。新旧のノードで共有する）
+            var meshes = new Dictionary<Renderer, Split.SplitMeshCache.Entry>();
+            // 束縛した RT（ハイライト付きを含む）→ 縞の無い結果 RT と元テクスチャ。スポイトが見えている色を読むのに使う
+            var plainOf = new Dictionary<RenderTexture, (RenderTexture plain, Texture2D source)>();
             bool handedOver = false;
             try
             {
@@ -263,7 +267,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     RefreshMatchReferences(data, plans, context);
                 }
                 // 髪用の入口（髪ツールの出力の上）にはお手本に合わせる編集を掛けない（Run が土台の上では捨てる）ので、統計を取る前に外す
-                else foreach (var plan in plans.Values) plan.edits.RemoveAll(e => e.matchEnabled && !e.HasDecal);
+                // 「このパーツだけ」の編集も掛けない（キメラヘアマスターが差し替えた髪のメッシュ・マテリアルの上では分けない）
+                else foreach (var plan in plans.Values) plan.edits.RemoveAll(e => (e.matchEnabled && !e.HasDecal) || Split.SplitSelection.IsSeparating(e));
 
                 var pairs = new List<(Renderer original, Renderer proxy)>();
                 foreach (var (original, proxy) in proxyPairs)
@@ -293,6 +298,11 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 // 髪用: 元の Renderer のスロット番号から、髪ツールが入れたマテリアルと土台を決める
                 var hairSlots = _scope == RecolorScope.ChmHair ? PlanHairSlots(pairs, plans) : null;
                 var units = hairSlots != null ? UnitsOf(hairSlots, order) : UnitsOf(order, pairs);
+                // このパーツだけ（本体だけ）: 分けるグループの単位を足し、単位ごとに掛ける編集を決める
+                var split = _scope == RecolorScope.Main ? PlanSplit(plans, order, pairs, originals) : null;
+                var planOf = PlansOfUnits(units, plans, split);
+                // 色調補正を焼き込むテクスチャ（本体だけ。髪用の入口は髪ツールの出力を土台にするので焼かない）
+                var adjustOf = _scope == RecolorScope.Main ? ResolveColorAdjusts(plans, originals) : null;
 
                 // 連結の統計を共有する編集（全テクスチャぶん）。結果 RT の鍵に、同じ連結の他のメンバーの中身も入れる
                 var groupMembers = CollectGroupStatsMembers(plans, order);
@@ -304,14 +314,15 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 foreach (var unit in units)
                 {
                     var texture = unit.source;
-                    var plan = plans[texture];
+                    var plan = planOf[unit];
                     if (!usersOf.TryGetValue(texture, out var users))
                     {
                         // 再インポート（画素の変更）でも作り直す
                         context.Observe(texture, t => t.imageContentsHash);
                         // 「画像を入れる」の画像も、描き直して再インポートしたら作り直す
-                        // （EditHash に畳むだけでは、コンポーネントが変わったときにしか観測されない）
-                        foreach (var edit in plan.edits)
+                        // （EditHash に畳むだけでは、コンポーネントが変わったときにしか観測されない）。
+                        // 単位ごとの計画ではなくテクスチャの計画を見る（分けた編集は元の単位の計画に入らない）
+                        foreach (var edit in plans[texture].edits)
                         {
                             if (edit != null && edit.HasDecal) context.Observe(edit.decalTexture, t => t.imageContentsHash);
                         }
@@ -320,7 +331,13 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                         WarnUnreadableUsers(texture, users);
                     }
 
-                    var hash = TextureUnit.FoldBase(ComputeTextureHash(plan.edits, users, groupMembers, plan.overlay), unit.baseTexture);
+                    var adjust = AdjustFor(adjustOf, unit);
+                    var filter = FilterFor(split, plans, unit);
+                    var hash = TextureUnit.FoldSplit(
+                        TextureUnit.FoldBase(ComputeTextureHash(plan.edits, users, groupMembers, plan.overlay), unit.baseTexture), unit.splitKey);
+                    if (adjust != null) unchecked { hash = hash * 31 + adjust.Hash(); }
+                    if (plan.divisor > 1) unchecked { hash = hash * 31 + plan.divisor; }
+                    if (filter != null) unchecked { hash = hash * 31 + filter.Hash; }
                     var key = new PreviewTextureCache.Key(texture, hash, plan.size);
                     var entry = PreviewTextureCache.TryAcquire(key);
                     if (entry != null)
@@ -334,12 +351,12 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     // このハンドルのキャッシュに当たる。スライダー操作でノードを作り直すときは、新ノードの Instantiate の間
                     // 旧ノードの Entry がまだハンドルを持っているので参照が途切れず、PNG を再デコードしない
                     // （旧ノードは新ノードができた後に破棄される）
-                    var pending = new PendingTexture { unit = unit, plan = plan, key = key };
+                    var pending = new PendingTexture { unit = unit, plan = plan, key = key, colorAdjust = adjust, triangleFilter = filter };
                     pendings.Add(pending);
                     pending.source = SourceTextureLoader.Acquire(texture, plan.size);
                     pending.jobs = RecolorPipeline.RebaseStats(
                         PrepareJobs(texture, plan, users, originals), unit.baseTexture, texture, plan.size,
-                        MaskContext.For(plan.root, originals));
+                        MaskContext.For(plan.root, originals), adjust);
                 }
 
                 // 描き直す単位の連結の統計を共有する。キャッシュに当たった単位のメンバーも、統計を取るためだけに PrepareJob する
@@ -360,7 +377,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     {
                         if (!entryOf.ContainsKey(unit)) continue;
                         var texture = unit.source;
-                        var plan = plans[texture];
+                        var plan = planOf[unit];
                         var maskContext = MaskContext.For(plan.root, originals);
                         foreach (var edit in plan.edits)
                         {
@@ -368,7 +385,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                             if (edit.seedRenderer == null && RecolorPipeline.NeedsSeedRenderer(edit)) continue;
                             var job = RecolorPipeline.PrepareJob(edit, texture, plan.size, usersOf[texture], context: maskContext);
                             if (job == null) continue;
-                            allJobs.AddRange(RecolorPipeline.RebaseStats(new[] { job }, unit.baseTexture, texture, plan.size, maskContext));
+                            allJobs.AddRange(RecolorPipeline.RebaseStats(
+                                new[] { job }, unit.baseTexture, texture, plan.size, maskContext, AdjustFor(adjustOf, unit)));
                         }
                     }
                 }
@@ -377,7 +395,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 // 2 段目: 描き直す単位ごとに Run
                 foreach (var pending in pendings)
                 {
-                    var rt = Render(pending.unit, pending.plan, pending.jobs, originals);
+                    var rt = Render(pending.unit, pending.plan, pending.jobs, originals, pending.colorAdjust, pending.triangleFilter);
                     if (rt == null) continue;
                     var entry = PreviewTextureCache.Add(pending.key, rt, pending.source);
                     pending.source = null; // 所有権を Entry へ渡した（Entry の破棄で Dispose）
@@ -391,13 +409,16 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 {
                     if (!entryOf.TryGetValue(unit, out var entry)) continue;
                     results[unit] = entry.texture;
+                    plainOf[entry.texture] = (entry.texture, unit.source);
 
                     // 現在の編集がこのテクスチャに効いていれば、結果 RT にハイライトを掛けた別の RT を束縛する
-                    var highlighted = CreateHighlighted(highlight, unit.source, plans[unit.source], usersOf[unit.source], entry.texture, originals);
+                    var highlighted = CreateHighlighted(
+                        highlight, unit.source, planOf[unit], usersOf[unit.source], entry.texture, originals, FilterFor(split, plans, unit));
                     if (highlighted != null)
                     {
                         owned.Add(highlighted);
                         results[unit] = highlighted;
+                        plainOf[highlighted] = (entry.texture, unit.source);
                     }
                 }
 
@@ -405,11 +426,12 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 int owner = PreviewMaterialCache.OwnerOf(data?.avatar, (int)_scope);
                 var overrides = hairSlots != null
                     ? ReplaceHairSlots(owner, pairs, hairSlots, results, leases)
-                    : ReplaceMainSlots(owner, pairs, results, leases);
+                    : ReplaceMainSlots(owner, pairs, results, leases, adjustOf);
+                if (split != null && !split.IsEmpty) ApplySplit(owner, pairs, split, results, leases, overrides, meshes, adjustOf);
                 if (overrides.Count == 0) return Task.FromResult<IRenderFilterNode>(new EmptyNode());
 
                 handedOver = true;
-                return Task.FromResult<IRenderFilterNode>(new Node(overrides, leases, entries, owned));
+                return Task.FromResult<IRenderFilterNode>(new Node(overrides, leases, entries, owned, meshes, plainOf));
             }
             catch (Exception ex)
             {
@@ -424,6 +446,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     foreach (var lease in leases) PreviewMaterialCache.Release(lease);
                     foreach (var entry in entries) PreviewTextureCache.Release(entry);
                     foreach (var rt in owned) RecolorPipeline.DestroyWorkTexture(rt);
+                    foreach (var mesh in meshes.Values) Split.SplitMeshCache.Release(mesh);
                 }
                 // Entry へ渡せなかった（Run できなかった・例外）元テクスチャのハンドルを手放す
                 foreach (var pending in pendings) pending.source?.Dispose();
@@ -499,7 +522,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
 
         /// <summary>本体: proxy のメインが計画のテクスチャ（参照の一致）のスロットを、結果 RT を束縛した複製に差し替える</summary>
         private static Dictionary<Renderer, Material[]> ReplaceMainSlots(
-            int owner, List<(Renderer original, Renderer proxy)> pairs, Dictionary<TextureUnit, RenderTexture> results, List<PreviewMaterialCache.Lease> leases)
+            int owner, List<(Renderer original, Renderer proxy)> pairs, Dictionary<TextureUnit, RenderTexture> results, List<PreviewMaterialCache.Lease> leases,
+            Dictionary<Texture2D, LilColorAdjust> adjustOf)
         {
             var cloneOf = new Dictionary<Material, Material>();
             var overrides = new Dictionary<Renderer, Material[]>();
@@ -516,7 +540,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
 
                     if (!cloneOf.TryGetValue(material, out var clone))
                     {
-                        var lease = PreviewMaterialCache.Acquire(owner, material, info.propertyName, info.texture, rt, CloneSuffix);
+                        var lease = PreviewMaterialCache.Acquire(owner, material, info.propertyName, info.texture, rt, CloneSuffix,
+                            adjustOf != null && adjustOf.ContainsKey(info.texture));
                         leases.Add(lease);
                         clone = lease.Material;
                         cloneOf.Add(material, clone);
@@ -566,6 +591,159 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             return overrides;
         }
 
+        // ── このパーツだけ ──
+
+        /// <summary>
+        /// 計画の「このパーツだけ」の編集（重ね貼りの編集を除く）で移す三角形を、担当する Renderer（pairs）の分だけ集めてグループに分ける。
+        /// 分ける編集が無ければ null
+        /// </summary>
+        private static Split.SplitPlan PlanSplit(
+            Dictionary<Texture2D, TexturePlan> plans, List<Texture2D> order,
+            List<(Renderer original, Renderer proxy)> pairs, List<Renderer> originals)
+        {
+            HashSet<Renderer> targets = null;
+            var separated = new List<(RecolorEdit, Dictionary<(Renderer renderer, int submesh), HashSet<int>>)>();
+            foreach (var texture in order)
+            {
+                var plan = plans[texture];
+                IReadOnlyList<Renderer> boxRenderers = null;
+                foreach (var edit in plan.edits)
+                {
+                    if (!Split.SplitSelection.IsSeparating(edit) || plan.overlay.Contains(edit)) continue;
+                    if (targets == null)
+                    {
+                        targets = new HashSet<Renderer>();
+                        foreach (var (original, _) in pairs) targets.Add(original);
+                    }
+                    // 箱の中は「箱の中」のマスクと同じく、除外リストの Renderer を外して調べる
+                    boxRenderers ??= MaskContext.For(plan.root, originals)?.RenderersWithoutExcluded() ?? originals;
+                    var sets = Split.SplitSelection.Collect(edit, plan.root, boxRenderers);
+                    var outside = new List<(Renderer, int)>();
+                    foreach (var key in sets.Keys)
+                    {
+                        if (!targets.Contains(key.renderer)) outside.Add(key);
+                    }
+                    foreach (var key in outside) sets.Remove(key);
+                    // ほかと重なっていなければ分けない（分けない編集として元のテクスチャに掛ける）。比べる相手は元のテクスチャを掛ける全 Renderer
+                    if (!Split.SplitNeed.IsNeeded(edit, sets, originals)) continue;
+                    separated.Add((edit, sets));
+                }
+            }
+            return separated.Count > 0 ? Split.SplitPlan.Build(separated) : null;
+        }
+
+        /// <summary>
+        /// 単位ごとに掛ける編集の計画。分ける編集が無いテクスチャは今までどおりテクスチャの計画そのもの。
+        /// 分ける編集があるテクスチャは、元の単位に分けない編集だけを掛け、split のグループごとの単位（units に足す）に分けない編集＋組の編集を掛ける
+        /// </summary>
+        private static Dictionary<TextureUnit, TexturePlan> PlansOfUnits(
+            List<TextureUnit> units, Dictionary<Texture2D, TexturePlan> plans, Split.SplitPlan split)
+        {
+            var planOf = new Dictionary<TextureUnit, TexturePlan>();
+            foreach (var unit in units)
+            {
+                var plan = plans[unit.source];
+                planOf[unit] = split != null && HasSeparating(plan, split) ? plan.With(split.EditsForOriginal(plan.edits)) : plan;
+            }
+            if (split == null) return planOf;
+            foreach (var group in split.groups)
+            {
+                if (group.texture == null || !plans.TryGetValue(group.texture, out var plan)) continue;
+                var unit = new TextureUnit(group.texture, null, group.key);
+                if (planOf.ContainsKey(unit)) continue;
+                units.Add(unit);
+                var groupPlan = plan.With(split.EditsForGroup(plan.edits, group));
+                // 色は元の大きさで変え、結果だけ縮める（ビルド・書き出しと同じ。RecolorPipeline.Downscale）
+                groupPlan.divisor = System.Math.Max(1, plan.size / group.ScaledSize(plan.size));
+                planOf[unit] = groupPlan;
+            }
+            return planOf;
+        }
+
+        private static bool HasSeparating(TexturePlan plan, Split.SplitPlan split)
+        {
+            foreach (var edit in plan.edits)
+            {
+                if (split.Separates(edit)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 分けるグループのある Renderer のメッシュを分けたものにし、マテリアル配列の末尾にグループの結果 RT を束縛した複製を足す（overrides を書き換える）。
+        /// 複製は元の単位の複製と別物にするため、借りる側の識別にグループの鍵を混ぜる（PreviewMaterialCache は同じ鍵の複製に 1 つの RT しか差せない）。
+        /// 上流がメッシュを差し替えている・マテリアルがサブメッシュより少ない Renderer は分けない（三角形の番号が元のメッシュのもののため）
+        /// </summary>
+        private static void ApplySplit(
+            int owner,
+            List<(Renderer original, Renderer proxy)> pairs,
+            Split.SplitPlan split,
+            Dictionary<TextureUnit, RenderTexture> results,
+            List<PreviewMaterialCache.Lease> leases,
+            Dictionary<Renderer, Material[]> overrides,
+            Dictionary<Renderer, Split.SplitMeshCache.Entry> meshes,
+            Dictionary<Texture2D, LilColorAdjust> adjustOf)
+        {
+            var groupIndex = new Dictionary<Split.SplitPlan.Group, int>();
+            for (int i = 0; i < split.groups.Count; i++) groupIndex[split.groups[i]] = i;
+
+            foreach (var (original, proxy) in pairs)
+            {
+                // この Renderer で移す (サブメッシュ, グループ, 三角形)。サブメッシュ・グループの順に並べて、同じ選び方なら同じメッシュの鍵にする
+                var parts = new List<(int submesh, Split.SplitPlan.Group group, List<int> triangles)>();
+                foreach (var pair in split.triangles)
+                {
+                    if (pair.Key.renderer != original) continue;
+                    foreach (var byGroup in pair.Value) parts.Add((pair.Key.submesh, byGroup.Key, byGroup.Value));
+                }
+                if (parts.Count == 0) continue;
+                parts.Sort((a, b) => a.submesh != b.submesh ? a.submesh.CompareTo(b.submesh) : groupIndex[a.group].CompareTo(groupIndex[b.group]));
+
+                var source = RendererMeshAccess.GetSharedMesh(proxy);
+                if (source == null || source != RendererMeshAccess.GetSharedMesh(original))
+                {
+                    WarnOnceByKey($"split-mesh:{original.GetInstanceID()}",
+                        $"「{original.name}」のメッシュが他のツールのプレビューで変わっているため、「このパーツだけ」をプレビューに出せません");
+                    continue;
+                }
+                var upstream = proxy.sharedMaterials;
+                if (!Split.MeshSplitter.CanSplit(source, upstream.Length))
+                {
+                    WarnOnceByKey($"split-slots:{original.GetInstanceID()}",
+                        $"「{original.name}」はマテリアルの数がサブメッシュの数より少ないか、メッシュのRead/Writeが無効なため、「このパーツだけ」で分けられません");
+                    continue;
+                }
+
+                var moves = new List<Split.MeshSplitter.Move>();
+                var clones = new List<Material>();
+                foreach (var (submesh, group, triangles) in parts)
+                {
+                    // マテリアルの番号とサブメッシュの番号はそろっている（CanSplit）。分ける前のマテリアルを複製元にする
+                    var material = upstream[submesh];
+                    if (!MaterialTextureResolver.TryGetMainTexture(material, out var info) || info.texture != group.texture) continue;
+                    if (!results.TryGetValue(new TextureUnit(group.texture, null, group.key), out var rt) || rt == null) continue;
+                    int groupOwner;
+                    unchecked { groupOwner = owner * 31 + group.key.GetHashCode(); }
+                    var lease = PreviewMaterialCache.Acquire(groupOwner, material, info.propertyName, info.texture, rt, CloneSuffix,
+                        adjustOf != null && adjustOf.ContainsKey(info.texture));
+                    leases.Add(lease);
+                    moves.Add(new Split.MeshSplitter.Move(submesh, triangles));
+                    clones.Add(lease.Material);
+                }
+                if (moves.Count == 0) continue;
+
+                var entry = Split.SplitMeshCache.Acquire(source, upstream.Length, moves);
+                if (entry == null) continue;
+                meshes[original] = entry;
+
+                var current = overrides.TryGetValue(original, out var replaced) ? replaced : upstream;
+                var materials = new Material[entry.firstAppended + clones.Count];
+                for (int i = 0; i < current.Length && i < entry.firstAppended; i++) materials[i] = current[i];
+                for (int i = 0; i < clones.Count; i++) materials[entry.firstAppended + i] = clones[i];
+                overrides[original] = materials;
+            }
+        }
+
         /// <summary>プレビューの複製の名前に付ける印</summary>
         private const string CloneSuffix = " (ClickRecolor)";
 
@@ -579,6 +757,21 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             public readonly List<RecolorEdit> edits = new List<RecolorEdit>();
             /// <summary>edits のうち重ね貼りで貼る編集（ハイライト中だけ入る。結果 RT を変えないのでハッシュに入れない）</summary>
             public readonly HashSet<RecolorEdit> overlay = new HashSet<RecolorEdit>();
+
+            /// <summary>結果を縦横何分の 1 に縮めて束縛するか（「このパーツだけ」のグループの画質。ふつうは 1）</summary>
+            public int divisor = 1;
+
+            /// <summary>解像度・基準はそのままで、編集を edits（この計画の編集から選んだもの）に絞った計画</summary>
+            public TexturePlan With(List<RecolorEdit> edits)
+            {
+                var plan = new TexturePlan { size = size, root = root };
+                plan.edits.AddRange(edits);
+                foreach (var edit in edits)
+                {
+                    if (overlay.Contains(edit)) plan.overlay.Add(edit);
+                }
+                return plan;
+            }
         }
 
         /// <summary>
@@ -727,7 +920,45 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             /// <summary>元テクスチャのハンドル（Entry へ渡したら null）</summary>
             public SourceTexture source;
             public List<EditJob> jobs;
+            /// <summary>焼き込む色調補正（null なら焼かない）</summary>
+            public LilColorAdjust colorAdjust;
+            /// <summary>位置マップ・毛先マップに描く三角形の絞り込み（null なら全部描く）</summary>
+            public TriangleFilter triangleFilter;
         }
+
+        /// <summary>
+        /// 単位の位置マップ・毛先マップに描く三角形の絞り込み: 分けたパーツの単位はその三角形だけ、分ける編集があるテクスチャの元の単位は分けた三角形を除く。
+        /// どちらでもなければ null（全部描く）
+        /// </summary>
+        private static TriangleFilter FilterFor(Split.SplitPlan split, Dictionary<Texture2D, TexturePlan> plans, TextureUnit unit)
+        {
+            if (split == null || unit.baseTexture != null) return null;
+            if (unit.splitKey != null)
+            {
+                var group = split.groups.Find(g => g.key == unit.splitKey);
+                return group != null ? split.FilterFor(group) : null;
+            }
+            return plans.TryGetValue(unit.source, out var plan) && HasSeparating(plan, split) ? split.FilterExcludingGroupsOf(unit.source) : null;
+        }
+
+        /// <summary>計画のテクスチャのうち、色調補正を焼き込むもの（基準のコンポーネントが焼き込む設定で、使うマテリアルの値がそろっている）</summary>
+        private static Dictionary<Texture2D, LilColorAdjust> ResolveColorAdjusts(Dictionary<Texture2D, TexturePlan> plans, List<Renderer> renderers)
+        {
+            Dictionary<Texture2D, LilColorAdjust> result = null;
+            foreach (var pair in plans)
+            {
+                var component = pair.Value.root != null ? pair.Value.root.GetComponent<ClickRecolor>() : null;
+                var adjust = LilColorAdjust.Resolve(component, pair.Key, renderers, out _);
+                if (adjust == null) continue;
+                result ??= new Dictionary<Texture2D, LilColorAdjust>();
+                result[pair.Key] = adjust;
+            }
+            return result;
+        }
+
+        /// <summary>単位に焼き込む色調補正。土台のある単位（髪用）には焼かない</summary>
+        private static LilColorAdjust AdjustFor(Dictionary<Texture2D, LilColorAdjust> adjustOf, TextureUnit unit) =>
+            unit.baseTexture == null && adjustOf != null && adjustOf.TryGetValue(unit.source, out var adjust) ? adjust : null;
 
         /// <summary>
         /// 1 テクスチャぶんの編集を PrepareJob する（適用順）。種の Renderer が無い・マスクが作れない編集は警告して飛ばす
@@ -770,7 +1001,9 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             TextureUnit unit,
             TexturePlan plan,
             List<EditJob> jobs,
-            IReadOnlyList<Renderer> renderers)
+            IReadOnlyList<Renderer> renderers,
+            LilColorAdjust colorAdjust,
+            TriangleFilter triangleFilter)
         {
             if (jobs == null || jobs.Count == 0) return null;
 
@@ -784,7 +1017,15 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 // グラデーションの位置の基準はそのテクスチャに最初に効くコンポーネントの GameObject（対象ルート）
                 root = plan.root,
                 renderers = renderers,
+                colorAdjust = colorAdjust,
+                triangleFilter = triangleFilter,
             });
+            if (result != null && plan.divisor > 1)
+            {
+                var small = RecolorPipeline.Downscale(result, plan.divisor, unit.source);
+                RecolorPipeline.DestroyWorkTexture(result);
+                result = small;
+            }
             return result;
         }
 
@@ -799,7 +1040,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             TexturePlan plan,
             IReadOnlyList<(Mesh mesh, int submesh, Vector2 uvScale, Vector2 uvOffset)> users,
             RenderTexture result,
-            IReadOnlyList<Renderer> renderers)
+            IReadOnlyList<Renderer> renderers,
+            TriangleFilter triangleFilter)
         {
             if (!highlight.enabled || highlight.editIds == null || result == null) return null;
 
@@ -823,7 +1065,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             if (edit.gradientEnabled && edit.gradientInsideOnly && edit.gradientShape == GradientShape.Box && plan.root != null && renderers != null)
             {
                 var positions = PositionMap.GetOrBuild(
-                    plan.root, renderers, texture, result.width, result.height, RecolorPipeline.FillIterations(new[] { job }));
+                    plan.root, renderers, texture, result.width, result.height, RecolorPipeline.FillIterations(new[] { job }), triangleFilter);
                 if (positions != null)
                 {
                     clip = new SelectionHighlight.BoxClip
@@ -915,6 +1157,12 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 {
                     h = h * 31 + component.excludedRenderers.Count;
                     foreach (var renderer in component.excludedRenderers) h = h * 31 + (renderer != null ? renderer.GetInstanceID() : 0);
+                }
+                // 色調補正を焼き込むテクスチャ（切り替えたら作り直す）
+                if (component.bakeColorAdjustTextures != null)
+                {
+                    h = h * 31 + component.bakeColorAdjustTextures.Count;
+                    foreach (var texture in component.bakeColorAdjustTextures) h = h * 31 + (texture != null ? texture.GetInstanceID() : 0);
                 }
                 var edits = component.edits;
                 if (edits == null) return h;
@@ -1044,13 +1292,36 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             TipMap.ClearCache();
             UvChartDetector.ClearCache();
             UvTwinDetector.ClearCache();
+            Split.SplitNeed.ClearCache();
+            Split.SplitSelection.ClearPartTables();
+            SceneTool.SharedPartHint.Clear();
+            Split.SplitMeshCache.Clear(destroyInUse);
             s_warned.Clear();
             DecalOverlayPreview.ClearWarnings();
         }
 
         // ── ノード ──
 
-        private sealed class Node : IRenderFilterNode, IDisposable
+        /// <summary>
+        /// 元の Renderer → いま差し替えを出しているノード。作り直しでは新しいノードが先にできるので、作ったノードで上書きし、
+        /// 破棄では自分が載っている所だけ外す
+        /// </summary>
+        private static readonly Dictionary<Renderer, Node> s_displayed = new Dictionary<Renderer, Node>();
+
+        /// <summary>
+        /// プレビューが original の面に貼っている結果 RT（縞を掛ける前・Tocolo の編集を全部重ねたもの）と、その元テクスチャ。
+        /// 面は元のメッシュのサブメッシュ submesh の三角形 triangle（サブメッシュの中の番号）と、元のマテリアル枠 slot で指す。
+        /// プレビューが無い・その枠を差し替えていなければ false
+        /// </summary>
+        internal static bool TryGetDisplayedTexture(Renderer original, int slot, int submesh, int triangle, out RenderTexture texture, out Texture2D source)
+        {
+            texture = null;
+            source = null;
+            if (original == null || !s_displayed.TryGetValue(original, out var node)) return false;
+            return node.TryGetTexture(original, slot, submesh, triangle, out texture, out source);
+        }
+
+        internal sealed class Node : IRenderFilterNode, IDisposable
         {
             private readonly Dictionary<Renderer, Material[]> _overrides;
             /// <summary>借りているマテリアルの複製（PreviewMaterialCache。新旧のノードで共有する）</summary>
@@ -1058,25 +1329,92 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             private readonly List<PreviewTextureCache.Entry> _entries;
             /// <summary>ハイライトを掛けた RT（このノードの所有）</summary>
             private readonly List<RenderTexture> _owned;
+            /// <summary>「このパーツだけ」で分けたメッシュ（SplitMeshCache。新旧のノードで共有する）</summary>
+            private readonly Dictionary<Renderer, Split.SplitMeshCache.Entry> _meshes;
+            /// <summary>Renderer ごと・差し替えたマテリアル枠ごとの、縞の無い結果 RT と元テクスチャ（差し替えていない枠は plain が null）</summary>
+            private readonly Dictionary<Renderer, (RenderTexture plain, Texture2D source)[]> _slotTextures =
+                new Dictionary<Renderer, (RenderTexture, Texture2D)[]>();
             private bool _disposed;
 
-            public RenderAspects WhatChanged => RenderAspects.Material;
+            public RenderAspects WhatChanged => _meshes.Count > 0 ? RenderAspects.Material | RenderAspects.Mesh : RenderAspects.Material;
 
             public Node(
                 Dictionary<Renderer, Material[]> overrides,
                 List<PreviewMaterialCache.Lease> leases,
                 List<PreviewTextureCache.Entry> entries,
-                List<RenderTexture> owned)
+                List<RenderTexture> owned,
+                Dictionary<Renderer, Split.SplitMeshCache.Entry> meshes,
+                Dictionary<RenderTexture, (RenderTexture plain, Texture2D source)> plainOf)
             {
                 _overrides = overrides;
                 _leases = leases;
                 _entries = entries;
                 _owned = owned;
+                _meshes = meshes;
+
+                // 複製のマテリアルは新旧のノードで共有され、差してある RT は一番新しいノードのものに替わる。
+                // マテリアルから RT を読まず、このノードが借りたときの RT（Lease.rt）で引く
+                var rtOfClone = new Dictionary<Material, RenderTexture>();
+                foreach (var lease in leases)
+                {
+                    if (lease?.Material != null && !rtOfClone.ContainsKey(lease.Material)) rtOfClone.Add(lease.Material, lease.rt);
+                }
+                foreach (var pair in overrides)
+                {
+                    var slots = new (RenderTexture, Texture2D)[pair.Value.Length];
+                    for (int i = 0; i < slots.Length; i++)
+                    {
+                        var material = pair.Value[i];
+                        if (material == null || !rtOfClone.TryGetValue(material, out var rt) || rt == null) continue;
+                        slots[i] = plainOf.TryGetValue(rt, out var plain) ? plain : (rt, null);
+                    }
+                    _slotTextures[pair.Key] = slots;
+                    s_displayed[pair.Key] = this;
+                }
+            }
+
+            /// <summary>
+            /// original の面（元のメッシュのサブメッシュ submesh・その中の三角形 triangle、元のマテリアル枠 slot）に貼った縞の無い結果 RT。
+            /// 「このパーツだけ」で移した三角形は、移した先（末尾に足した枠）のものを返す。差し替えていない枠なら false
+            /// </summary>
+            public bool TryGetTexture(Renderer original, int slot, int submesh, int triangle, out RenderTexture texture, out Texture2D source)
+            {
+                texture = null;
+                source = null;
+                if (_disposed || original == null || !_slotTextures.TryGetValue(original, out var slots)) return false;
+                if (_meshes.TryGetValue(original, out var split) && split?.moves != null)
+                {
+                    // MeshSplitter は同じ三角形を最初の移し先にだけ入れる
+                    for (int i = 0; i < split.moves.Count; i++)
+                    {
+                        var move = split.moves[i];
+                        if (move.submesh != submesh || move.triangles == null || !Contains(move.triangles, triangle)) continue;
+                        slot = split.firstAppended + i;
+                        break;
+                    }
+                }
+                if (slot < 0 || slot >= slots.Length || slots[slot].plain == null) return false;
+                (texture, source) = slots[slot];
+                return true;
+            }
+
+            private static bool Contains(IReadOnlyList<int> list, int value)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i] == value) return true;
+                }
+                return false;
             }
 
             public void OnFrame(Renderer original, Renderer proxy)
             {
                 if (_disposed || original == null || proxy == null) return;
+                if (_meshes.TryGetValue(original, out var split) && split.mesh != null
+                    && RendererMeshAccess.GetSharedMesh(proxy) != split.mesh)
+                {
+                    RendererMeshAccess.SetSharedMesh(proxy, split.mesh);
+                }
                 if (_overrides.TryGetValue(original, out var materials)) proxy.sharedMaterials = materials;
             }
 
@@ -1084,12 +1422,19 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             {
                 if (_disposed) return;
                 _disposed = true;
+                foreach (var original in _slotTextures.Keys)
+                {
+                    if (s_displayed.TryGetValue(original, out var node) && node == this) s_displayed.Remove(original);
+                }
+                _slotTextures.Clear();
                 foreach (var lease in _leases) PreviewMaterialCache.Release(lease);
                 _leases.Clear();
                 foreach (var entry in _entries) PreviewTextureCache.Release(entry);
                 _entries.Clear();
                 foreach (var rt in _owned) RecolorPipeline.DestroyWorkTexture(rt);
                 _owned.Clear();
+                foreach (var mesh in _meshes.Values) Split.SplitMeshCache.Release(mesh);
+                _meshes.Clear();
             }
         }
 

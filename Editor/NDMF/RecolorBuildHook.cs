@@ -30,5 +30,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
 
         /// <summary>髪ツール（キメラヘアマスター）の髪の上に焼き込める（BakeScoped の ChmHair）</summary>
         public const int FeatureChmHair = 2;
+
+        /// <summary>「このパーツだけ」（RecolorEdit.separatePart）の編集を、選んだパーツの三角形だけに反映できる</summary>
+        public const int FeatureSplit = 4;
     }
 }

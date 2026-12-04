@@ -78,7 +78,9 @@ namespace Nekoare.ClickRecolor.Editor.Picking
             var result = new List<RectIsland>();
             if (camera == null || renderers == null || picker == null) return result;
 
-            var seen = new HashSet<(Renderer renderer, int submesh, int chart)>();
+            // チャートに加えてパーツ（チャートの中で 3D でつながる範囲）でも分ける: 同じ UV を使う別のパーツは同じチャートになるが、
+            // 「このパーツだけ」では別の種として足すため。分けない編集では、足す側（ApplyRectSeeds）が同じチャートを 1 つにまとめる
+            var seen = new HashSet<(Renderer renderer, int submesh, int chart, int part)>();
             for (int r = 0; r < renderers.Count; r++)
             {
                 var renderer = renderers[r];
@@ -103,7 +105,7 @@ namespace Nekoare.ClickRecolor.Editor.Picking
                         }
                         int local = i / 3;
                         int chart = table != null && local < table.chartOfTriangle.Length ? table.chartOfTriangle[local] : -1;
-                        if (!seen.Add((renderer, sub, chart >= 0 ? chart : -1 - local))) continue;
+                        if (!seen.Add((renderer, sub, chart >= 0 ? chart : -1 - local, Split.SplitSelection.PartOf(sharedMesh, sub, local)))) continue;
 
                         Vector2 centroid = (uvs[triangles[i]] + uvs[triangles[i + 1]] + uvs[triangles[i + 2]]) / 3f;
                         var island = new RectIsland
@@ -460,7 +462,8 @@ namespace Nekoare.ClickRecolor.Editor.Picking
             }
 
             // 2 周目: (Renderer, サブメッシュ, チャート) ごとに 1 つ
-            var seen = new HashSet<(int code, int chart)>();
+            // パーツでも分ける（PickThrough と同じ理由）
+            var seen = new HashSet<(int code, int chart, int part)>();
             for (int p = 0; p < count; p++)
             {
                 if (!TryDecode(pixels, p, out int code, out int primitive)) continue;
@@ -469,7 +472,7 @@ namespace Nekoare.ClickRecolor.Editor.Picking
                 int local = global ? primitive - info.offset : primitive;
                 if (local < 0 || local >= info.localCount || local >= info.table.chartOfTriangle.Length) continue;
                 int chart = info.table.chartOfTriangle[local];
-                if (!seen.Add((code, chart))) continue;
+                if (!seen.Add((code, chart, Split.SplitSelection.PartOf(info.mesh, code % SubmeshStride, local)))) continue;
 
                 var uvs = info.uv;
                 int t3 = local * 3;
@@ -554,19 +557,22 @@ namespace Nekoare.ClickRecolor.Editor.Picking
             float rows = guiRect.height / step + 1f;
             if (columns * rows > FallbackMaxRays) step *= Mathf.Sqrt(columns * rows / FallbackMaxRays);
 
-            var seen = new HashSet<(Renderer renderer, int submesh, int chart)>();
+            // パーツでも分ける（PickThrough と同じ理由）
+            var seen = new HashSet<(Renderer renderer, int submesh, int chart, int part)>();
             for (float y = guiRect.yMin; y <= guiRect.yMax; y += step)
             {
                 for (float x = guiRect.xMin; x <= guiRect.xMax; x += step)
                 {
                     var ray = HandleUtility.GUIPointToWorldRay(new Vector2(x, y));
                     if (!picker.TryPick(ray, renderers, null, out var hit)) continue;
-                    var table = UvChartDetector.GetOrBuild(RendererMeshAccess.GetSharedMesh(hit.renderer), hit.subMeshIndex);
+                    var hitMesh = RendererMeshAccess.GetSharedMesh(hit.renderer);
+                    var table = UvChartDetector.GetOrBuild(hitMesh, hit.subMeshIndex);
                     int chart = table != null && hit.triangleIndex >= 0 && hit.triangleIndex < table.chartOfTriangle.Length
                         ? table.chartOfTriangle[hit.triangleIndex]
                         : -1;
                     // チャートが取れないときは三角形ごとに別扱い（負の番号にして本来のチャート番号と混ざらないようにする）
-                    if (!seen.Add((hit.renderer, hit.subMeshIndex, chart >= 0 ? chart : -1 - hit.triangleIndex))) continue;
+                    if (!seen.Add((hit.renderer, hit.subMeshIndex, chart >= 0 ? chart : -1 - hit.triangleIndex,
+                        Split.SplitSelection.PartOf(hitMesh, hit.subMeshIndex, hit.triangleIndex)))) continue;
                     result.Add(new RectIsland
                     {
                         renderer = hit.renderer,

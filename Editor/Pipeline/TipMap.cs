@@ -86,14 +86,17 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// 描くスロットが無い・描けない環境なら null
         /// </summary>
         internal static RenderTexture GetOrBuild(
-            Transform root, IReadOnlyList<Renderer> renderers, Texture2D texture, int width, int height, int fillIterations, Vector3 top)
+            Transform root, IReadOnlyList<Renderer> renderers, Texture2D texture, int width, int height, int fillIterations, Vector3 top,
+            TriangleFilter filter = null)
         {
             if (root == null || renderers == null || texture == null || width <= 0 || height <= 0) return null;
             var slots = PositionMap.CollectSlots(renderers, texture);
             if (slots.Count == 0) return null;
             fillIterations = Mathf.Clamp(fillIterations, 0, PositionMap.MaxFillIterations);
 
-            var key = new Key(root.GetInstanceID(), PositionMap.ContextHash(root, renderers, texture), width, height, fillIterations, top);
+            int contextHash;
+            unchecked { contextHash = PositionMap.ContextHash(root, renderers, texture) * 31 + (filter?.Hash ?? 0); }
+            var key = new Key(root.GetInstanceID(), contextHash, width, height, fillIterations, top);
             for (int i = 0; i < s_entries.Count; i++)
             {
                 var entry = s_entries[i];
@@ -109,7 +112,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 break;
             }
 
-            var rt = Build(root, slots, width, height, top);
+            var rt = Build(root, slots, width, height, top, filter);
             if (rt == null) return null;
             rt = PositionMap.Fill(rt, fillIterations);
             s_entries.Add(new Entry { key = key, texture = rt });
@@ -129,7 +132,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         }
 
         /// <summary>slots を毛先マップに描いた新しい RT を返す（呼び出し側の所有。PositionMap.Destroy で破棄）。描けない環境なら null</summary>
-        internal static RenderTexture Build(Transform root, IReadOnlyList<PositionMap.Slot> slots, int width, int height, Vector3 top)
+        internal static RenderTexture Build(
+            Transform root, IReadOnlyList<PositionMap.Slot> slots, int width, int height, Vector3 top, TriangleFilter filter = null)
         {
             if (root == null || slots == null || width <= 0 || height <= 0) return null;
             if (!SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBFloat)) return null;
@@ -169,7 +173,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 {
                     foreach (var group in GroupByRenderer(slots))
                     {
-                        DrawRenderer(material, root, group, top);
+                        DrawRenderer(material, root, group, top, filter);
                     }
                 }
                 finally
@@ -213,7 +217,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// 1 つの Renderer のスロットを描く。今のポーズのメッシュ（位置マップと同じ取り方）で頂点ごとの値を求め、
         /// メッシュの複製の TEXCOORD3 に入れて描く（共有メッシュは書き換えない）
         /// </summary>
-        private static void DrawRenderer(Material material, Transform root, List<PositionMap.Slot> slots, Vector3 top)
+        private static void DrawRenderer(Material material, Transform root, List<PositionMap.Slot> slots, Vector3 top, TriangleFilter filter)
         {
             var submeshes = new List<int>();
             foreach (var slot in slots) submeshes.Add(slot.submesh);
@@ -234,6 +238,12 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 foreach (var slot in slots)
                 {
                     if (slot.submesh >= drawMesh.subMeshCount) continue;
+                    // 房の距離は絞る前の全部の三角形で求めてある（絞ると房の切れ目が変わる）。描くのだけ絞る。drawMesh は複製なので書き換えてよい
+                    if (filter != null)
+                    {
+                        if (!filter.TrySelect(slot.renderer, slot.submesh, drawMesh.GetTriangles(slot.submesh), out var subset)) continue;
+                        if (subset != null) drawMesh.SetTriangles(subset, slot.submesh, calculateBounds: false);
+                    }
                     material.SetVector(UvScaleOffsetId, new Vector4(slot.uvScale.x, slot.uvScale.y, slot.uvOffset.x, slot.uvOffset.y));
                     material.SetPass(0);
                     Graphics.DrawMeshNow(drawMesh, localToWorld, slot.submesh);

@@ -15,6 +15,9 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         /// <summary>ハイライト色（sRGB の橙）。compute には線形にして渡す</summary>
         internal static readonly Color TintSrgb = new Color(1f, 0.6f, 0.1f, 1f);
 
+        /// <summary>明るい所（白・黄・明るい橙など）のハイライト色（sRGB の濃い紺）。橙では明るい色の上で見分けにくいため</summary>
+        internal static readonly Color TintBrightSrgb = new Color(0.1f, 0.15f, 0.45f, 1f);
+
         private static ComputeShader s_shader;
         private static int s_kernel;
 
@@ -26,6 +29,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         private static readonly int MaskWidthId = Shader.PropertyToID("MaskWidth");
         private static readonly int MaskHeightId = Shader.PropertyToID("MaskHeight");
         private static readonly int TintId = Shader.PropertyToID("Tint");
+        private static readonly int TintBrightId = Shader.PropertyToID("TintBright");
         private static readonly int PhaseId = Shader.PropertyToID("Phase");
         private static readonly int PosMapId = Shader.PropertyToID("PosMap");
         private static readonly int PosWidthId = Shader.PropertyToID("PosWidth");
@@ -83,6 +87,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             shader.SetInt(MaskHeightId, mask.height);
             // RT は線形の値を持つので、ハイライト色も線形にしてから混ぜる（見た目が sRGB の橙になる）
             shader.SetVector(TintId, TintSrgb.linear);
+            shader.SetVector(TintBrightId, TintBrightSrgb.linear);
             // 縞はアニメしない（静止でも十分見える）
             shader.SetFloat(PhaseId, 0f);
             // 位置マップは切らないときも何か束縛しておく（未設定のテクスチャがあると Dispatch がエラーになる）

@@ -310,6 +310,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>お手本の状態の案内（選び中・未指定・見つからない・測れない）。測れなかったときは［もう一度測る］</summary>
         private static void DrawMatchNotices(ClickRecolor component, RecolorEdit edit)
         {
+            // 合わせる側の統計は焼き込む前の元テクスチャで測るので、色調補正を焼き込むテクスチャでは結果が少しずれる（直さずに知らせる）
+            if (component != null && component.BakesColorAdjust(edit.sourceTexture))
+            {
+                EditorGUILayout.HelpBox(Locales.Tr("Scene:Match:ColorAdjustNotice"), MessageType.Info);
+            }
             if (ToolSession.MatchPickActive)
             {
                 EditorGUILayout.HelpBox(Locales.Tr("Scene:Match:PickHint"), MessageType.Info);

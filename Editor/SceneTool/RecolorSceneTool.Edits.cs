@@ -83,7 +83,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     index = plans.Count - 1;
                 }
                 var plan = plans[index];
-                if (ContainsIsland(plan.target, plan.seeds, island)) continue;
+                if (ContainsIsland(plan.target, plan.seeds, island, Split.SplitSelection.IsSeparating(plan.target ?? edit))) continue;
                 plan.seeds.Add(new RecolorSeed
                 {
                     renderer = island.renderer,
@@ -126,23 +126,23 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             return result;
         }
 
-        /// <summary>island が edit（null なら無し）の主種・追加の種、またはこれから足す種 pending のどれかと同じ島か</summary>
-        private static bool ContainsIsland(RecolorEdit edit, List<RecolorSeed> pending, in RectIsland island)
+        /// <summary>island が edit（null なら無し）の主種・追加の種、またはこれから足す種 pending のどれかと同じ島か（byPart なら同じパーツか。IsSameIsland）</summary>
+        private static bool ContainsIsland(RecolorEdit edit, List<RecolorSeed> pending, in RectIsland island, bool byPart = false)
         {
             if (edit != null)
             {
-                if (IsSameIsland(edit.seedRenderer, edit.seedSubmesh, edit.seedTriangle, island.renderer, island.submesh, island.triangle)) return true;
+                if (IsSameIsland(edit.seedRenderer, edit.seedSubmesh, edit.seedTriangle, island.renderer, island.submesh, island.triangle, byPart)) return true;
                 if (edit.extraSeeds != null)
                 {
                     foreach (var seed in edit.extraSeeds)
                     {
-                        if (seed != null && IsSameIsland(seed.renderer, seed.submesh, seed.triangle, island.renderer, island.submesh, island.triangle)) return true;
+                        if (seed != null && IsSameIsland(seed.renderer, seed.submesh, seed.triangle, island.renderer, island.submesh, island.triangle, byPart)) return true;
                     }
                 }
             }
             foreach (var seed in pending)
             {
-                if (IsSameIsland(seed.renderer, seed.submesh, seed.triangle, island.renderer, island.submesh, island.triangle)) return true;
+                if (IsSameIsland(seed.renderer, seed.submesh, seed.triangle, island.renderer, island.submesh, island.triangle, byPart)) return true;
             }
             return false;
         }
@@ -150,17 +150,59 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>
         /// クリックで対象にする編集を決める。forceNew = false で、色を決めた既存の編集の範囲に hit が入っていれば
         /// その編集を選んで返す（直前の色未設定の編集は DiscardPendingEdit で消し、CurrentEditId をその編集にする。新しい編集は作らない）。
-        /// それ以外（forceNew = true・既存に当たらない）は CreateEditFromHit で新しい編集を作って返す
+        /// それ以外（forceNew = true・既存に当たらない）は CreateEditFromHit で新しい編集を作って返す。
+        /// cycle なら、今の編集（CurrentEditId）の範囲のクリックで、そこに重なった次の編集を選ぶ（FindEditContaining の after）
         /// </summary>
-        internal static RecolorEdit ResolveEdit(ClickRecolor component, in PickHit hit, Color? seedColor, bool forceNew)
+        internal static RecolorEdit ResolveEdit(ClickRecolor component, in PickHit hit, Color? seedColor, bool forceNew, bool cycle = false)
         {
             if (component == null) return null;
-            var existing = forceNew ? null : FindEditContaining(component, hit);
-            if (existing == null) return CreateEditFromHit(component, hit, seedColor);
+            var after = cycle ? component.FindEdit(ToolSession.CurrentEditId) : null;
+            // 新しく作る（forceNew）ときも、分けたパーツと同じ絵の所かを知るために判定だけは走らせる
+            var existing = FindEditContaining(component, hit, after, out bool underSeparatedPart);
+            if (forceNew) existing = null;
+            if (existing == null)
+            {
+                var created = CreateEditFromHit(component, hit, seedColor);
+                StartSeparatedIfShared(component, created, underSeparatedPart);
+                return created;
+            }
 
             // 同じ編集の再クリックなら何もしない（色未設定の編集は選ばれないので、消すべき保留中の編集も無い）
             SelectEdit(existing.id);
             return existing;
+        }
+
+        /// <summary>
+        /// 「このパーツだけ」で分けたパーツと同じ絵の別のパーツ（underSeparatedPart。FindEditContaining）に作った編集 created を「このパーツだけ」で始める。
+        /// OFF のままだと、分けたパーツにも分けない編集は掛かるので、後ろに足したこの編集の色で上書きしてしまう。
+        /// 作成時に他テクスチャのメンバーができていることがある（箱の中＋マテリアルをまたぐ）ので、連結の全メンバーに入れる
+        /// </summary>
+        internal static void StartSeparatedIfShared(ClickRecolor component, RecolorEdit created, bool underSeparatedPart)
+        {
+            if (component == null || created == null || !underSeparatedPart || !Split.SplitSelection.CanSeparate(created)) return;
+            EditGroups.ForEachInGroup(component, created, e => e.separatePart = true);
+        }
+
+        /// <summary>
+        /// 「このパーツだけ」を OFF にした編集の追加の種のうち、主種かそれより前の種と同じ島（UV のまとまり）になったものを外す（Undo 記録は呼ぶ側）。
+        /// ON のあいだは同じ UV を使う別のパーツを別の種として足せるが、OFF では同じ島の扱いなので、残すと Ctrl＋クリックで外しても見た目が変わらない重複になる。
+        /// パーツモードだけ: 色モードの種はクリックした位置から範囲を広げるので、同じまとまりでも同じ範囲とは限らない
+        /// </summary>
+        internal static void MergeSameIslandSeeds(RecolorEdit edit)
+        {
+            if (edit == null || edit.mode != SelectionMode.Island || edit.extraSeeds == null) return;
+            for (int i = edit.extraSeeds.Count - 1; i >= 0; i--)
+            {
+                var seed = edit.extraSeeds[i];
+                if (seed == null) continue;
+                bool duplicate = IsSameIsland(edit.seedRenderer, edit.seedSubmesh, edit.seedTriangle, seed.renderer, seed.submesh, seed.triangle);
+                for (int j = 0; !duplicate && j < i; j++)
+                {
+                    var earlier = edit.extraSeeds[j];
+                    duplicate = earlier != null && IsSameIsland(earlier.renderer, earlier.submesh, earlier.triangle, seed.renderer, seed.submesh, seed.triangle);
+                }
+                if (duplicate) edit.extraSeeds.RemoveAt(i);
+            }
         }
 
         /// <summary>
@@ -261,7 +303,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             out RecolorEdit rest)
         {
             rest = null;
-            if (edit.mode == SelectionMode.Island && IsSameIsland(edit.seedRenderer, edit.seedSubmesh, edit.seedTriangle, renderer, submesh, triangle))
+            // 「このパーツだけ」は同じ UV を使う別のパーツを別の種として足せるよう、同じパーツのときだけ外す
+            bool byPart = Split.SplitSelection.IsSeparating(edit);
+            if (edit.mode == SelectionMode.Island && IsSameIsland(edit.seedRenderer, edit.seedSubmesh, edit.seedTriangle, renderer, submesh, triangle, byPart))
             {
                 if (edit.extraSeeds == null || edit.extraSeeds.Count == 0)
                 {
@@ -285,7 +329,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             for (int i = 0; i < edit.extraSeeds.Count; i++)
             {
                 var seed = edit.extraSeeds[i];
-                if (seed == null || !IsSameIsland(seed.renderer, seed.submesh, seed.triangle, renderer, submesh, triangle)) continue;
+                if (seed == null || !IsSameIsland(seed.renderer, seed.submesh, seed.triangle, renderer, submesh, triangle, byPart)) continue;
                 edit.extraSeeds.RemoveAt(i);
                 return SeedToggleResult.Removed;
             }
@@ -324,7 +368,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             foreach (var island in islands)
             {
                 var target = MemberFor(island.texture);
-                if (target != null && ContainsIsland(target, new List<RecolorSeed>(), island)) { any = true; break; }
+                if (target != null && ContainsIsland(target, new List<RecolorSeed>(), island, Split.SplitSelection.IsSeparating(target))) { any = true; break; }
             }
             if (!any) return result;
 
@@ -360,9 +404,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         /// <summary>
         /// 2 つの (Renderer, サブメッシュ, 三角形) が同じ島か: 同じメッシュ・同じサブメッシュで、三角形の UV チャートが同じ。
-        /// メッシュかチャート表が取れなければ、同じ Renderer・サブメッシュ・三角形のときだけ同じとみなす
+        /// メッシュかチャート表が取れなければ、同じ Renderer・サブメッシュ・三角形のときだけ同じとみなす。
+        /// byPart（「このパーツだけ」の編集）なら、さらに同じ Renderer で 3D でつながっている（SplitSelection で同じパーツとして移す）ときだけ同じとみなす:
+        /// 同じ UV を使う別のパーツも UV の上では同じチャートになり、足すつもりが元の種を外してしまうため
         /// </summary>
-        private static bool IsSameIsland(Renderer a, int submeshA, int triangleA, Renderer b, int submeshB, int triangleB)
+        private static bool IsSameIsland(Renderer a, int submeshA, int triangleA, Renderer b, int submeshB, int triangleB, bool byPart = false)
         {
             if (a == null || b == null || submeshA != submeshB) return false;
             var meshA = RendererMeshAccess.GetSharedMesh(a);
@@ -376,7 +422,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 return triangleA == triangleB;
             }
-            return table.chartOfTriangle[triangleA] == table.chartOfTriangle[triangleB];
+            if (table.chartOfTriangle[triangleA] != table.chartOfTriangle[triangleB]) return false;
+            if (!byPart) return true;
+            if (a != b) return false;
+            int partA = Split.SplitSelection.PartOf(meshA, submeshA, triangleA);
+            return partA < 0 || partA == Split.SplitSelection.PartOf(meshA, submeshA, triangleB);
         }
 
         /// <summary>
@@ -454,47 +504,156 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// 判定は編集の選択マスク（プレビューと同じ作業解像度。MaskCache にあればそれ、無ければ PrepareJob で作る）の
         /// hit.uv の画素が 0.5 を超えるか。マスクが作れない編集は飛ばす。
         /// 画像入り（HasDecal）の編集は、範囲に入っていても画像の上（IsOnDecalImage）でなければ選ばない（画像の外のクリックはふつうの色変えにする）。
-        /// 画像の上なら、一覧で後ろにあるふつうの編集より優先する（画像はふつうの色変えより上に見えるため。ユーザー要望 2026-10-04）
+        /// 画像の上なら、一覧で後ろにあるふつうの編集より優先する（画像はふつうの色変えより上に見えるため。ユーザー要望 2026-10-04）。
+        /// after（今の編集）がその位置を含むなら、この優先順で after の次の編集を返す（最後なら最初に戻る。同じ連結のメンバーは 1 つと数える）。
+        /// 重なった編集を、同じ所のクリックで順に選べるようにするため
         /// </summary>
-        internal static RecolorEdit FindEditContaining(ClickRecolor component, in PickHit hit)
+        internal static RecolorEdit FindEditContaining(ClickRecolor component, in PickHit hit, RecolorEdit after = null) =>
+            FindEditContaining(component, hit, after, out _);
+
+        /// <summary>
+        /// FindEditContaining と同じ。underSeparatedPart は「このパーツだけ」の編集の範囲（同じ UV）に当たったが、
+        /// 分けたパーツの外だったか（同じ絵を使う別のパーツ。そこに作る新しい編集も「このパーツだけ」で始めるため）
+        /// </summary>
+        internal static RecolorEdit FindEditContaining(ClickRecolor component, in PickHit hit, RecolorEdit after, out bool underSeparatedPart)
         {
+            underSeparatedPart = false;
             if (component == null || component.edits == null || !hit.hasMainTexture) return null;
             var texture = hit.mainTexture.texture;
             if (texture == null) return null;
 
-            List<(Mesh, int, Vector2, Vector2)> users = null;
-            List<Renderer> renderers = null;
-            int prepared = 0;
-            // 範囲に入ったふつうの編集のうち最も後ろのもの（画像の上の編集が見つからなければこれを返す）
-            RecolorEdit plain = null;
+            var probe = new ContainmentProbe(component, texture, hit);
             try
             {
-                for (int i = component.edits.Count - 1; i >= 0; i--)
-                {
-                    var edit = component.edits[i];
-                    // 無効化した編集は拾わない（選んでも縞が出ず、色を変えても見た目が変わらないため。レビュー指摘 2026-09-25）
-                    // 色の指定を取り消した編集（confirmed）も選び直せるようにする
-                if (edit == null || !edit.enabled || !edit.IsKept || edit.sourceTexture != texture) continue;
-                    // ふつうの編集が見つかった後は、画像入りの編集だけ調べる（マスクを作る手間を省く）
-                    if (plain != null && !edit.HasDecal) continue;
+                // 今の編集がこの位置を含むときだけ全部の候補を調べる（含まなければ今までどおり最初の 1 つで止める）
+                var current = after != null ? MemberForTexture(component, after, texture) : null;
+                bool cycling = current != null && probe.Contains(current);
+                var candidates = CollectEditsContaining(component, texture, probe, all: cycling);
+                if (candidates.Count == 0) return null;
+                if (!cycling) return candidates[0];
 
-                    // 利用者はプレビューと同じ集め方にする（マスクの鍵が揃い、プレビューが作ったマスクに当たる）
-                    renderers ??= CollectPreviewRenderers(component.gameObject);
-                    users ??= RecolorPreview.CollectUsers(renderers, texture);
-                    var job = RecolorPipeline.PrepareJob(edit, texture, (int)component.previewResolution, users,
-                        context: MaskContext.For(component, renderers));
-                    if (job?.mask == null) continue;
-                    prepared++;
-                    if (!IsSelectedAt(job.mask, hit.uv)) continue;
-                    if (!edit.HasDecal) plain = edit;
-                    else if (IsOnDecalImage(component.transform, edit, hit)) return edit;
+                int index = candidates.FindIndex(e => SameEditOrGroup(e, current));
+                if (index < 0) return candidates[0];
+                for (int k = 1; k < candidates.Count; k++)
+                {
+                    var next = candidates[(index + k) % candidates.Count];
+                    if (!SameEditOrGroup(next, current)) return next;
                 }
-                return plain;
+                return candidates[index];
             }
             finally
             {
-                // PrepareJob の約束どおり、使い終わったら 1 回だけ減らす
-                if (prepared > 0) MaskCache.Trim();
+                underSeparatedPart = probe.UnderSeparatedPart;
+                probe.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// hit の位置を含む編集を優先順に並べる: 画像の上の画像入りの編集（後ろから）、その後にふつうの編集（後ろから）。
+        /// all でなければ、最初の 1 つが決まったところで止める（ふつうの編集が見つかった後は画像入りの編集だけ調べる）
+        /// </summary>
+        private static List<RecolorEdit> CollectEditsContaining(ClickRecolor component, Texture2D texture, ContainmentProbe probe, bool all)
+        {
+            var onImage = new List<RecolorEdit>();
+            var plain = new List<RecolorEdit>();
+            for (int i = component.edits.Count - 1; i >= 0; i--)
+            {
+                var edit = component.edits[i];
+                if (!IsPickable(edit, texture)) continue;
+                // ふつうの編集が見つかった後は、画像入りの編集だけ調べる（マスクを作る手間を省く）
+                if (!all && plain.Count > 0 && !edit.HasDecal) continue;
+                if (!probe.Contains(edit)) continue;
+                if (!edit.HasDecal) plain.Add(edit);
+                else if (probe.IsOnImage(edit))
+                {
+                    onImage.Add(edit);
+                    if (!all) break;
+                }
+            }
+            onImage.AddRange(plain);
+            return onImage;
+        }
+
+        /// <summary>
+        /// クリックで選べる編集か。無効化した編集は拾わない（選んでも縞が出ず、色を変えても見た目が変わらないため。レビュー指摘 2026-09-25）。
+        /// 色の指定を取り消した編集（confirmed）も選び直せるようにする
+        /// </summary>
+        private static bool IsPickable(RecolorEdit edit, Texture2D texture) =>
+            edit != null && edit.enabled && edit.IsKept && edit.sourceTexture == texture;
+
+        /// <summary>edit か、その連結のメンバーのうち texture を対象にするもの（無ければ null）</summary>
+        private static RecolorEdit MemberForTexture(ClickRecolor component, RecolorEdit edit, Texture2D texture)
+        {
+            if (edit.sourceTexture == texture) return IsPickable(edit, texture) ? edit : null;
+            if (string.IsNullOrEmpty(edit.groupId)) return null;
+            var member = EditGroups.FindMemberForTexture(component, edit, texture);
+            return IsPickable(member, texture) ? member : null;
+        }
+
+        private static bool SameEditOrGroup(RecolorEdit a, RecolorEdit b) =>
+            a == b || (!string.IsNullOrEmpty(a.groupId) && a.groupId == b.groupId);
+
+        /// <summary>
+        /// 編集の選択範囲が hit の位置を含むかを調べる道具。利用者はプレビューと同じ集め方にする（マスクの鍵が揃い、プレビューが作ったマスクに当たる）。
+        /// 同じ編集を 2 回聞かれたら覚えた答えを返す。使い終わったら Dispose（PrepareJob の約束どおり MaskCache を 1 回だけ減らす）
+        /// </summary>
+        private sealed class ContainmentProbe : System.IDisposable
+        {
+            private readonly ClickRecolor _component;
+            private readonly Texture2D _texture;
+            private readonly PickHit _hit;
+            private readonly Dictionary<RecolorEdit, bool> _answers = new Dictionary<RecolorEdit, bool>();
+            private List<(Mesh, int, Vector2, Vector2)> _users;
+            private List<Renderer> _renderers;
+            private int _prepared;
+
+            public ContainmentProbe(ClickRecolor component, Texture2D texture, in PickHit hit)
+            {
+                _component = component;
+                _texture = texture;
+                _hit = hit;
+            }
+
+            public bool Contains(RecolorEdit edit)
+            {
+                if (_answers.TryGetValue(edit, out bool answer)) return answer;
+                _renderers ??= CollectPreviewRenderers(_component.gameObject);
+                _users ??= RecolorPreview.CollectUsers(_renderers, _texture);
+                var job = RecolorPipeline.PrepareJob(edit, _texture, (int)_component.previewResolution, _users,
+                    context: MaskContext.For(_component, _renderers));
+                answer = false;
+                if (job?.mask != null)
+                {
+                    _prepared++;
+                    answer = IsSelectedAt(job.mask, _hit.uv);
+                }
+                // 「このパーツだけ」の編集は、同じ UV を使う別のパーツでもマスクに当たる。分けた三角形でなければ範囲の外にする
+                // （そこには色が付いていないので、選び直さずに新しい編集を作らせる）
+                if (answer && Split.SplitSelection.IsSeparating(edit) && !IsInSeparatedPart(edit))
+                {
+                    answer = false;
+                    UnderSeparatedPart = true;
+                }
+                _answers[edit] = answer;
+                return answer;
+            }
+
+            /// <summary>「このパーツだけ」の編集のマスクには当たったが、分けた三角形ではなかった（同じ UV を使う別のパーツ）</summary>
+            public bool UnderSeparatedPart { get; private set; }
+
+            private bool IsInSeparatedPart(RecolorEdit edit)
+            {
+                // 箱の中は「箱の中」のマスクと同じく、除外リストの Renderer を外して調べる（RecolorPreview.PlanSplit と同じ）
+                var boxRenderers = MaskContext.For(_component, _renderers)?.RenderersWithoutExcluded() ?? _renderers;
+                var parts = Split.SplitSelection.Collect(edit, _component.transform, boxRenderers);
+                return parts.TryGetValue((_hit.renderer, _hit.subMeshIndex), out var triangles) && triangles.Contains(_hit.triangleIndex);
+            }
+
+            public bool IsOnImage(RecolorEdit edit) => IsOnDecalImage(_component.transform, edit, _hit);
+
+            public void Dispose()
+            {
+                if (_prepared > 0) MaskCache.Trim();
             }
         }
 

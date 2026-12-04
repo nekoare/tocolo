@@ -27,7 +27,16 @@ namespace Nekoare.ClickRecolor
         /// 見た目には影響しない: 共有テクスチャに掛かった編集はそのまま映り、プレビュー・ビルド・書き出しも通常どおり（ユーザー判断 2026-09-28）
         /// </summary>
         public List<Renderer> excludedRenderers = new List<Renderer>();
+        /// <summary>
+        /// 色調補正（lilToon の HSVG・グラデーションマップ）をテクスチャに焼き込み、マテリアルの色調補正を外すテクスチャ。
+        /// 焼き込みはテクスチャ単位なのでマテリアルではなくテクスチャで持つ。設計 docs/plans/2026-12-04-tocolo-bake-color-adjust-design.md
+        /// </summary>
+        [HideInInspector] public List<Texture2D> bakeColorAdjustTextures = new List<Texture2D>();
         [HideInInspector] public int dataVersion = 1;
+
+        /// <summary>texture の色調補正を焼き込む設定か</summary>
+        public bool BakesColorAdjust(Texture2D texture) =>
+            texture != null && bakeColorAdjustTextures != null && bakeColorAdjustTextures.Contains(texture);
 
         /// <summary>renderer が除外リストにあるか（null は除外扱いしない）</summary>
         public bool IsExcluded(Renderer renderer)

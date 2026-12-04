@@ -124,18 +124,21 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
 
         /// <summary>
         /// texture をメインに持つ renderers のスロットの位置マップ（width×height）を返す（無ければ作る）。
-        /// fillIterations 回だけ膨張を掛ける（0 なら掛けない。MaxFillIterations で切り詰める）。
+        /// fillIterations 回だけ膨張を掛ける（0 なら掛けない。MaxFillIterations で切り詰める）。filter があれば描く三角形を絞る（「このパーツだけ」）。
         /// 返す RT はキャッシュ所有なので呼び出し側で解放しないこと。描くスロットが無い・描けない環境なら null（警告は 1 回だけ）
         /// </summary>
         internal static RenderTexture GetOrBuild(
-            Transform root, IReadOnlyList<Renderer> renderers, Texture2D texture, int width, int height, int fillIterations = 0)
+            Transform root, IReadOnlyList<Renderer> renderers, Texture2D texture, int width, int height, int fillIterations = 0,
+            TriangleFilter filter = null)
         {
             if (root == null || renderers == null || texture == null || width <= 0 || height <= 0) return null;
             var slots = CollectSlots(renderers, texture);
             if (slots.Count == 0) return null;
             fillIterations = Mathf.Clamp(fillIterations, 0, MaxFillIterations);
 
-            var key = new Key(root.GetInstanceID(), SlotsHash(root, slots), width, height, fillIterations);
+            int slotsHash;
+            unchecked { slotsHash = SlotsHash(root, slots) * 31 + (filter?.Hash ?? 0); }
+            var key = new Key(root.GetInstanceID(), slotsHash, width, height, fillIterations);
             for (int i = 0; i < s_entries.Count; i++)
             {
                 var entry = s_entries[i];
@@ -153,7 +156,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 break;
             }
 
-            var rt = Build(root, slots, width, height);
+            var rt = Build(root, slots, width, height, filter);
             if (rt == null) return null;
             rt = Fill(rt, fillIterations);
             s_entries.Add(new Entry { key = key, texture = rt });
@@ -270,7 +273,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// slots を位置マップに描いた新しい RT を返す（呼び出し側の所有。使い終わったら Destroy）。描けない環境なら null。
         /// Renderer ごとにメッシュを 1 回だけ取り（SkinnedMeshRenderer は BakeMesh で今のポーズを焼く）、スロットのサブメッシュを描く
         /// </summary>
-        internal static RenderTexture Build(Transform root, IReadOnlyList<Slot> slots, int width, int height)
+        internal static RenderTexture Build(Transform root, IReadOnlyList<Slot> slots, int width, int height, TriangleFilter filter = null)
         {
             if (root == null || slots == null || width <= 0 || height <= 0) return null;
             if (!IsAvailable)
@@ -316,7 +319,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 GL.PushMatrix();
                 try
                 {
-                    DrawSlots(material, slots);
+                    DrawSlots(material, slots, filter);
                 }
                 finally
                 {
@@ -396,8 +399,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             }
         }
 
-        /// <summary>slots を順に描く。同じ Renderer が続くスロットは焼いたメッシュを使い回す</summary>
-        internal static void DrawSlots(Material material, IReadOnlyList<Slot> slots)
+        /// <summary>slots を順に描く。同じ Renderer が続くスロットは焼いたメッシュを使い回す。filter があれば描く三角形を絞る</summary>
+        internal static void DrawSlots(Material material, IReadOnlyList<Slot> slots, TriangleFilter filter = null)
         {
             Renderer current = null;
             Mesh mesh = null;
@@ -421,9 +424,24 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                         }
                     }
                     if (mesh == null || slot.submesh >= mesh.subMeshCount) continue;
+                    int[] subset = null;
+                    if (filter != null && !filter.TrySelect(slot.renderer, slot.submesh, mesh.GetTriangles(slot.submesh), out subset)) continue;
                     material.SetVector(UvScaleOffsetId, new Vector4(slot.uvScale.x, slot.uvScale.y, slot.uvOffset.x, slot.uvOffset.y));
                     material.SetPass(0);
-                    Graphics.DrawMeshNow(mesh, localToWorld, slot.submesh);
+                    if (subset == null)
+                    {
+                        Graphics.DrawMeshNow(mesh, localToWorld, slot.submesh);
+                        continue;
+                    }
+                    var subsetMesh = TriangleFilter.SubsetMesh(mesh, subset);
+                    try
+                    {
+                        Graphics.DrawMeshNow(subsetMesh, localToWorld, 0);
+                    }
+                    finally
+                    {
+                        Object.DestroyImmediate(subsetMesh);
+                    }
                 }
             }
             finally

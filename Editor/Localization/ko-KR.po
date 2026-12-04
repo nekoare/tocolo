@@ -177,6 +177,15 @@ msgstr "내보낼 편집이 없어요"
 msgid "Inspector:Export:OverlayExcluded"
 msgstr "매끄럽게 붙이기 편집은 내보내기 대상이 아니에요(빌드에서 반영돼요)"
 
+msgid "Inspector:Export:SplitExcluded"
+msgstr "'이 파츠만' 편집은 메인에 굽기(머티리얼 교체 ON)일 때만 내보내요. 2nd·마스크에는 포함되지 않아요"
+
+msgid "Inspector:Export:SplitConfirm"
+msgstr "'이 파츠만'을 내보내면 {0}의 메시를 나눈 복제본(.asset)을 저장하고 교체해요.\n원본 모델(FBX)을 나중에 업데이트해도 나눈 메시에는 반영되지 않아요."
+
+msgid "Inspector:Export:SplitConfirmOk"
+msgstr "내보내기"
+
 msgid "Inspector:Export:Second"
 msgstr "2nd에 베이크"
 
@@ -252,6 +261,9 @@ msgstr "Tocolo: 편집 목록"
 msgid "Scene:Overlay:BoxToggle"
 msgstr "Tocolo: 표시 전환"
 
+msgid "Scene:Overlay:SeparatePart"
+msgstr "Tocolo: 이 파츠만"
+
 msgid "Scene:Box:SelectionRange"
 msgstr "선택 범위"
 
@@ -321,6 +333,12 @@ msgstr "이 파츠는 Chimera Hair Master의 대상이에요. 업로드 시 Chim
 msgid "Scene:Panel:HairToolOver"
 msgstr "Chimera Hair Master의 색 맞춤 위에 색을 겹쳐요"
 
+msgid "Scene:Panel:HairToolSeparate"
+msgstr "Chimera Hair Master의 머리카락에서는 [이 파츠만]을 쓸 수 없어서 이 편집의 색은 입혀지지 않아요. [이 파츠만]을 꺼 주세요"
+
+msgid "Scene:Match:ColorAdjustNotice"
+msgstr "색조 보정을 구워 넣고 있어서 견본과 맞추는 결과가 조금 어긋날 수 있어요"
+
 msgid "Scene:Panel:HairToolMerged"
 msgstr "메시 통합이 ON인 머리카락에는 색을 겹칠 수 없어요. Chimera Hair Master의 통합을 OFF로 하거나 먼저 내보낸 뒤 사용해 주세요"
 
@@ -341,6 +359,18 @@ msgstr "원하는 색과 달라져요. Poiyomi의 Color Adjust가 적용되어 �
 
 msgid "Scene:Panel:LilColorAdjust"
 msgstr "원하는 색과 달라져요. lilToon의 색조 보정(HSVG) 또는 그라데이션 맵이 적용되어 있어요. 메인 컬러의 「굽기」로 구운 뒤 다시 선택할 수 있어요."
+
+msgid "Error:ColorAdjustConflict"
+msgstr "텍스처 '{0}'은(는) 색조 보정이 다른 머티리얼에서도 쓰이고 있어서 색조 보정을 구워 넣지 않았어요(색조 보정은 머티리얼에 남아요)"
+
+msgid "Scene:Panel:BakeColorAdjust"
+msgstr "색조 보정을 텍스처에 구워 넣기"
+
+msgid "Scene:Panel:ColorAdjustConflict"
+msgstr "이 텍스처는 색조 보정이 다른 머티리얼에서도 쓰이고 있어서 구워 넣을 수 없어요."
+
+msgid "Help:BakeColorAdjust"
+msgstr "켜면 색조 보정(HSVG·그라데이션 맵)을 텍스처에 구워 넣고 머티리얼의 색조 보정을 꺼요. 색을 바꾸지 않은 곳은 그대로 보이고, 바꾼 곳은 지정한 색이 돼요. 원래 머티리얼은 바꾸지 않아요(프리뷰·업로드·내보내기용 복제만)."
 
 msgid "Scene:Panel:MainColorTint"
 msgstr "원하는 색과 달라져요. 머티리얼 색(Color)이 흰색이 아니라서 곱해져요."
@@ -436,13 +466,13 @@ msgid "Scene:Color:Target"
 msgstr "색 1"
 
 msgid "Scene:Color:Eyedropper"
-msgstr "스포이트: Scene의 모델을 클릭해서 그 위치의 원래 색을 가져와요(Esc로 취소)"
+msgstr "스포이트: Scene의 모델을 클릭해서 그 위치에 보이는 색을 가져와요(조명·그림자는 제외, Esc로 취소)"
 
 msgid "Scene:Color:EyedropperShort"
 msgstr "스포이트"
 
 msgid "Scene:Color:EyedropperHint"
-msgstr "스포이트 중: 모델을 클릭하면 그 위치의 원래 색이 들어가요\n(Esc로 취소)"
+msgstr "스포이트 중: 모델을 클릭하면 그 위치에 보이는 색이 들어가요\n(Esc로 취소)"
 
 msgid "Scene:Color:Hue"
 msgstr "색상"
@@ -640,7 +670,7 @@ msgid "Help:PerSeedStats"
 msgstr "켜면 Ctrl+클릭으로 추가한 점마다 밝기 분포를 구해서 각각을 목표 색에 맞춰요. 끄면 전체에서 하나의 분포를 구하므로 점끼리의 밝기 차이가 유지돼요. 머티리얼을 넘어 연결된 경우에도 마찬가지예요."
 
 msgid "Help:Mode"
-msgstr "클릭했을 때 어디까지를 색 변경 대상으로 할지 정해요. 선택 중인 편집에도 바로 반영돼요."
+msgstr "클릭했을 때 어디까지를 색 변경 대상으로 할지 정해요. 색을 정하기 전의 편집에는 바로 반영돼요. 색을 정한 편집을 선택 중이면 선택이 풀리고 다음 클릭부터 새 모드가 돼요."
 
 msgid "Help:Mode:Island"
 msgstr "파츠: 클릭한 파츠(UV 덩어리 하나)를 통째로 바꿔요."
@@ -668,6 +698,27 @@ msgstr "박스 안 색 맞추기"
 
 msgid "Help:BoxPerPartStats"
 msgstr "켜면 박스에 들어가는 파츠(UV 덩어리)마다 밝기 분포를 구해서 각각을 목표 색에 맞춰요(파츠를 여러 개 선택했을 때의 '각 점의 색 맞추기'와 같아요). 끄면 박스 안 전체에서 하나의 분포를 구하므로 파츠끼리의 밝기 차이가 유지돼요."
+
+msgid "Scene:Select:SeparatePart"
+msgstr "이 파츠만"
+
+msgid "Help:SeparatePart"
+msgstr "켜면 선택한 파츠만 별도의 머티리얼과 텍스처로 그려요. 같은 텍스처의 같은 위치를 쓰는 다른 파츠(좌우가 같은 무늬인 파츠 등)의 색은 바뀌지 않아요. 다른 파츠와 겹칠 때만 머티리얼과 텍스처가 하나씩 늘어나요. 범위가 텍스처 전체·아바타 전체일 때는 쓸 수 없어요."
+
+msgid "Scene:Select:SeparateScale"
+msgstr "나눈 파츠의 화질"
+
+msgid "Scene:Select:SeparateScale:Full"
+msgstr "원본 크기"
+
+msgid "Scene:Select:SeparateScale:Half"
+msgstr "1/2"
+
+msgid "Scene:Select:SeparateScale:Quarter"
+msgstr "1/4"
+
+msgid "Help:SeparateScale"
+msgstr "나눈 파츠용으로 늘어나는 텍스처의 크기예요. 1/2이면 늘어나는 용량은 1/4, 1/4이면 1/16이 돼요. 세밀한 그림이 거칠어 보이면 원본 크기로 해 주세요."
 
 msgid "Help:Threshold"
 msgstr "얼마나 가까운 색까지 선택할지예요. 크게 하면 넓게, 작게 하면 좁게 선택해요."
@@ -698,6 +749,12 @@ msgstr "뿌리와 끝처럼 원래 색의 명암 차이를 없애 전체를 맞�
 
 msgid "Help:Strength"
 msgstr "색 변경의 불투명도예요. 1이면 지정한 색이 완전히 적용되고, 낮출수록 원래 색이 남아요."
+
+msgid "Scene:Color:Fill"
+msgstr "채우기"
+
+msgid "Help:Fill"
+msgstr "오른쪽으로 갈수록 텍스처의 묘사와 음영을 지우고 새 색 그대로 칠해요. 0이면 지금과 같아요. 그라데이션에서는 그 위치의 색으로 칠해요."
 
 msgid "Help:Gradient"
 msgstr "켜면 Scene에 박스가 나타나요. 박스의 아래쪽 끝에서 위쪽 끝으로 '색 1'에서 '색 2'로 변해요. 박스를 움직여 방향과 범위를 정해 주세요. 박스 표시는 패널 옆의 작은 창에서 바꿀 수 있어요. 미리보기 아래의 ▲를 누르면 그 색을 휠로 바꿀 수 있어요. 빈 곳을 누르면 중간 색을 추가할 수 있어요(6색까지). 중간 ▲는 좌우로 드래그해서 옮길 수 있어요. 같은 위치에 2색을 두면 그곳에서 색이 또렷하게 바뀌어요. 중간 색은 색만 가져요. 음영 어둡기·감마·불투명도는 색 1과 색 2로 정해지므로, 중간 색을 고른 동안에는 회색으로 표시돼요."
@@ -779,6 +836,15 @@ msgstr "'{0}'의 겹쳐 붙이기용 머티리얼을 만들 수 없어서 편집
 
 msgid "Error:OverlayApplyFailed"
 msgstr "'{0}'에 이미지 매끄럽게 붙이기를 반영할 수 없었어요(자세한 내용은 Console을 확인해 주세요)"
+
+msgid "Error:ProOutdatedSplit"
+msgstr "유료판이 오래되어 '이 파츠만' 편집이 업로드에서는 같은 위치를 쓰는 다른 파츠에도 적용돼요. 유료판을 업데이트해 주세요"
+
+msgid "Error:SplitMeshChanged"
+msgstr "'{0}'의 메시가 다른 툴로 교체되어 있어서 '이 파츠만'으로 나눌 수 없었어요"
+
+msgid "Error:SplitSlots"
+msgstr "'{0}'은(는) 머티리얼 수가 서브메시 수보다 적거나 메시의 Read/Write가 꺼져 있어서 '이 파츠만'으로 나눌 수 없었어요"
 
 msgid "Scene:Paint:Label"
 msgstr "범위를 따라 그려서 선택"

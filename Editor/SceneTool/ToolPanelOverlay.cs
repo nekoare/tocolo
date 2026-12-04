@@ -42,6 +42,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         internal static float BoxBlocksOffsetY = -1f;
         /// <summary>今回の Repaint で測ったブロックの上端（スクロールの中身の座標）。負なら今回は描いていない</summary>
         private static float s_boxBlocksContentY = -1f;
+        /// <summary>BoxBlocksOffsetY と同じく、範囲ブロックの「▸ 設定」の行の高さ。小窓「このパーツだけ」を横に並べるのに使う</summary>
+        internal static float RangeSettingsOffsetY = -1f;
+        private static float s_rangeSettingsContentY = -1f;
 
         /// <summary>パネルの中身の素の高さ（スクロールしないときの高さ）。0 なら未測定</summary>
         private static float s_naturalHeight;
@@ -89,7 +92,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     GUILayout.Width(PanelWidth + ScrollBarWidth), GUILayout.Height(shownHeight));
             }
             var rect = EditorGUILayout.BeginVertical(GUILayout.Width(PanelWidth));
-            if (Event.current.type == EventType.Repaint) s_boxBlocksContentY = -1f;
+            if (Event.current.type == EventType.Repaint)
+            {
+                s_boxBlocksContentY = -1f;
+                s_rangeSettingsContentY = -1f;
+            }
             if (Event.current.type == EventType.Repaint && rect.height > 0f)
             {
                 // 中身の高さが変わったら、固定している高さを次の描画で合わせるために描き直す（HintOverlay と同じ）
@@ -163,6 +170,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     // スクロールで見えない位置なら、見えている範囲の端に寄せる
                     BoxBlocksOffsetY = s_boxBlocksContentY < 0f ? -1f
                         : FrameHeight + scope.outer.y + Mathf.Clamp(s_boxBlocksContentY - (scroll ? s_scroll.y : 0f), 0f, shownHeight) * scope.scale;
+                    RangeSettingsOffsetY = s_rangeSettingsContentY < 0f ? -1f
+                        : FrameHeight + scope.outer.y + Mathf.Clamp(s_rangeSettingsContentY - (scroll ? s_scroll.y : 0f), 0f, shownHeight) * scope.scale;
                 }
             }
         }
@@ -204,6 +213,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                         // 範囲の切り替えで連結を解くと、現在の編集が入れ替わることがある
                         edit = DrawSelectionSettings(component, edit);
                     }
+                    if (Event.current.type == EventType.Repaint) s_rangeSettingsContentY = GUILayoutUtility.GetLastRect().yMax;
 
                     // 使う人の少ない設定は「▸ 設定」に畳む。またぐ・隠れているは次のクリックに効くので、編集が無くても出す。
                     // 縞の表示は小窓「表示切替」の［選択範囲］

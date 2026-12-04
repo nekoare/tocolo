@@ -177,6 +177,15 @@ msgstr "Nothing to export"
 msgid "Inspector:Export:OverlayExcluded"
 msgstr "Edits that use Place smoothly are not exported (they are applied at build)."
 
+msgid "Inspector:Export:SplitExcluded"
+msgstr "Edits with 'Only this part' are exported only by 'Bake into main' with material replacement on. They are not included in 2nd or mask export."
+
+msgid "Inspector:Export:SplitConfirm"
+msgstr "Exporting 'Only this part' splits the mesh of {0}, saves a copy (.asset) and assigns it.\nLater updates to the original model (FBX) will not be reflected in the split mesh."
+
+msgid "Inspector:Export:SplitConfirmOk"
+msgstr "Export"
+
 msgid "Inspector:Export:Second"
 msgstr "Bake to 2nd"
 
@@ -252,6 +261,9 @@ msgstr "Tocolo: Edits"
 msgid "Scene:Overlay:BoxToggle"
 msgstr "Tocolo: Show/Hide"
 
+msgid "Scene:Overlay:SeparatePart"
+msgstr "Tocolo: Only this part"
+
 msgid "Scene:Box:SelectionRange"
 msgstr "Selection"
 
@@ -321,6 +333,12 @@ msgstr "This part is handled by Chimera Hair Master. On upload its processing is
 msgid "Scene:Panel:HairToolOver"
 msgstr "This recolor is applied on top of Chimera Hair Master's color matching."
 
+msgid "Scene:Panel:HairToolSeparate"
+msgstr "[Only this part] cannot be used on Chimera Hair Master hair, so this recolor is not applied. Turn off [Only this part]."
+
+msgid "Scene:Match:ColorAdjustNotice"
+msgstr "The color adjustment is baked into this texture, so matching to the reference may be slightly off."
+
 msgid "Scene:Panel:HairToolMerged"
 msgstr "Hair with mesh merging ON in Chimera Hair Master can't be recolored. Turn merging OFF, or export from Chimera Hair Master first."
 
@@ -341,6 +359,18 @@ msgstr "The result will differ from the target color. Poiyomi Color Adjust is ap
 
 msgid "Scene:Panel:LilColorAdjust"
 msgstr "The result will differ from the target color. lilToon tone correction (HSVG) or gradation map is applied. Bake it with the Bake button under Main Color, then pick again."
+
+msgid "Error:ColorAdjustConflict"
+msgstr "Texture {0} is used by materials with different color adjustments, so the color adjustment was not baked (it stays on the materials)"
+
+msgid "Scene:Panel:BakeColorAdjust"
+msgstr "Bake color adjustment into the texture"
+
+msgid "Scene:Panel:ColorAdjustConflict"
+msgstr "This texture is also used by materials with a different color adjustment, so it cannot be baked."
+
+msgid "Help:BakeColorAdjust"
+msgstr "When on, the color adjustment (HSVG and gradation map) is baked into the texture and removed from the material. Areas you did not recolor look the same, and recolored areas get exactly the color you chose. The original material is not changed (only the copies used for the preview, upload and export)."
 
 msgid "Scene:Panel:MainColorTint"
 msgstr "The result will differ from the target color. The material Color is not white and is multiplied in."
@@ -436,13 +466,13 @@ msgid "Scene:Color:Target"
 msgstr "Color 1"
 
 msgid "Scene:Color:Eyedropper"
-msgstr "Eyedropper: click the model in the Scene to pick the original color there (Esc to cancel)"
+msgstr "Eyedropper: click the model in the Scene to pick the color shown there, without lighting or shadows (Esc to cancel)"
 
 msgid "Scene:Color:EyedropperShort"
 msgstr "Pick"
 
 msgid "Scene:Color:EyedropperHint"
-msgstr "Eyedropper: click the model to use the original color there\n(Esc to cancel)"
+msgstr "Eyedropper: click the model to use the color shown there\n(Esc to cancel)"
 
 msgid "Scene:Color:Hue"
 msgstr "Hue"
@@ -640,7 +670,7 @@ msgid "Help:PerSeedStats"
 msgstr "When on, the brightness distribution is taken separately for each part added with Ctrl+Click, and each one is matched to the target color. When off, one distribution is taken for the whole selection, so brightness differences between parts are kept. The same applies to links across materials."
 
 msgid "Help:Mode"
-msgstr "Decides how much gets recolored when you click. Changing it also updates the edit you are working on."
+msgstr "Decides how much gets recolored when you click. It applies right away to an edit whose color is not set yet. If the selected edit already has a color, it is deselected and the new mode is used from your next click."
 
 msgid "Help:Mode:Island"
 msgstr "Part: recolors the whole part (UV island) you clicked."
@@ -668,6 +698,27 @@ msgstr "Match colors inside box"
 
 msgid "Help:BoxPerPartStats"
 msgstr "When on, the brightness distribution is taken separately for each part (UV island) inside the box and each one is matched to the target color, like Match color per point with several parts selected. When off, one distribution is taken for the whole box, so brightness differences between parts are kept."
+
+msgid "Scene:Select:SeparatePart"
+msgstr "Only this part"
+
+msgid "Help:SeparatePart"
+msgstr "When on, only the selected part is drawn with its own copy of the material and texture, so other parts that use the same spot of the same texture (such as parts mirrored left and right) keep their color. Adds one material and one texture, only when other parts overlap. Not available when the range is the whole texture or the whole avatar."
+
+msgid "Scene:Select:SeparateScale"
+msgstr "Separated part quality"
+
+msgid "Scene:Select:SeparateScale:Full"
+msgstr "Full"
+
+msgid "Scene:Select:SeparateScale:Half"
+msgstr "1/2"
+
+msgid "Scene:Select:SeparateScale:Quarter"
+msgstr "1/4"
+
+msgid "Help:SeparateScale"
+msgstr "Size of the extra texture made for the separated part. At 1/2 the added memory is 1/4, at 1/4 it is 1/16. Choose Full if fine details look blurry."
 
 msgid "Help:Threshold"
 msgstr "How close a color has to be to get selected. Higher selects more, lower selects less."
@@ -698,6 +749,12 @@ msgstr "Removes the light-dark difference of the original color (e.g. roots to t
 
 msgid "Help:Strength"
 msgstr "Opacity of the recolor. At 1 the chosen color is applied fully; lower values keep more of the original color."
+
+msgid "Scene:Color:Fill"
+msgstr "Fill"
+
+msgid "Help:Fill"
+msgstr "Toward the right, the texture details and shading are removed and the area is painted with the new color itself. 0 keeps the current look. With a gradient, each spot is painted with the color at that spot."
 
 msgid "Help:Gradient"
 msgstr "When on, a box appears in the Scene. The color changes from Color 1 at the bottom of the box to Color 2 at the top. Move the box to set the direction and range. Use the small window next to the panel to show or hide the box. Click a ▲ under the preview to edit that color with the wheel. Click an empty spot to add a middle color (up to 6). Drag a middle ▲ left or right to move it. Two colors at the same spot make a sharp change there. A middle color has only a color. Its shadow darkness, gamma, and opacity come from Color 1 and Color 2, so those are grayed out while a middle color is selected."
@@ -779,6 +836,15 @@ msgstr "Could not create the overlay material for '{0}', so the image of edit '{
 
 msgid "Error:OverlayApplyFailed"
 msgstr "Could not apply the smoothly placed image to '{0}' (see the Console for details)."
+
+msgid "Error:ProOutdatedSplit"
+msgstr "The paid edition is outdated, so edits with 'Only this part' also apply on upload to other parts that use the same spot. Please update the paid edition."
+
+msgid "Error:SplitMeshChanged"
+msgstr "The mesh of '{0}' was replaced by another tool, so it could not be split for 'Only this part'."
+
+msgid "Error:SplitSlots"
+msgstr "'{0}' has fewer materials than submeshes, or its mesh does not have Read/Write enabled, so it could not be split for 'Only this part'."
 
 msgid "Scene:Paint:Label"
 msgstr "Trace to select range"

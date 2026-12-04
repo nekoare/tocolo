@@ -382,19 +382,49 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             }
         }
 
+        /// <summary>クリックで選んだ直後に、［選択範囲］が OFF でもハイライトを出しておく秒数</summary>
+        public const double HighlightFlashSeconds = 1.0;
+
+        private static double s_highlightFlashUntil;
+
+        private static bool IsHighlightFlashing => EditorApplication.timeSinceStartup < s_highlightFlashUntil;
+
+        /// <summary>
+        /// ［選択範囲］が OFF のとき、これから HighlightFlashSeconds 秒だけハイライトを出す（クリックで選んだ範囲を知らせる）。
+        /// ここでは publish しない: 呼び出し側が編集を選んだ後の PublishHighlight（CurrentEditId の設定を含む）で 1 回だけ出す。
+        /// 点滅やフェードにしないのは、ハイライトの合成がプレビューの組み直しなので、出す・消すの 2 回で済ませるため
+        /// </summary>
+        public static void BeginHighlightFlash()
+        {
+            if (HighlightEnabled) return;
+            s_highlightFlashUntil = EditorApplication.timeSinceStartup + HighlightFlashSeconds;
+            EditorApplication.update -= EndHighlightFlashWhenDue;
+            EditorApplication.update += EndHighlightFlashWhenDue;
+        }
+
+        private static void EndHighlightFlashWhenDue()
+        {
+            if (IsHighlightFlashing) return;
+            EditorApplication.update -= EndHighlightFlashWhenDue;
+            // ツールを抜けて消した後（HideHighlight）は出し直さない
+            if (RecolorPreview.Highlight.Value.enabled) PublishHighlight();
+        }
+
         /// <summary>
         /// 現在の編集と小窓「表示切替」の［選択範囲］をプレビューのハイライト状態へ反映する。連結なら全メンバーをハイライトする。
+        /// ［選択範囲］が OFF でも、クリックの直後（BeginHighlightFlash）は出す。
         /// 編集が無ければ出さない。同じ値なら publish しない（プレビューを無駄に作り直さない）
         /// </summary>
         public static void PublishHighlight()
         {
             string id = CurrentEditId;
-            SetHighlight(ResolveHighlight(id, HighlightEnabled && id != null));
+            SetHighlight(ResolveHighlight(id, (HighlightEnabled || IsHighlightFlashing) && id != null));
         }
 
         /// <summary>ハイライトを消す（ツールの終了時。現在の編集と小窓「表示切替」の［選択範囲］の設定はそのまま）</summary>
         public static void HideHighlight()
         {
+            s_highlightFlashUntil = 0;
             SetHighlight(ResolveHighlight(CurrentEditId, false));
         }
 

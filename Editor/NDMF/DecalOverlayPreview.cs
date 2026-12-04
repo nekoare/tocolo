@@ -30,7 +30,9 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
     /// - 姿勢（ボーン・Transform）は観測しない。アニメーションでポーズを変えた後は、別の変更が起きるまで三角形の選び方・投影は古いまま
     ///   （表示用メッシュはバインドポーズに足しているので、スキニング・ブレンドシェイプでの追従はする）
     /// - 上流のフィルタがメッシュを差し替えている Renderer には貼らない（髪用の入口はキメラヘアマスターの後なので、その FakeShadow・メッシュ変形を
-    ///   使っている髪にはプレビューで出ない。ビルドは髪ツールの後のメッシュに貼るので出る）
+    ///   使っている髪にはプレビューで出ない。ビルドは髪ツールの後のメッシュに貼るので出る）。
+    ///   ただし上流の RecolorPreview が「このパーツだけ」で分けたメッシュ（SplitMeshCache）は、元のメッシュに貼ってから同じ分け方を
+    ///   表示用メッシュに掛ける（FollowSplit。ビルドの「重ね貼り→分割」と同じ順）
     /// - マテリアル数がサブメッシュ数より少ない（描かれないサブメッシュがある）Renderer には貼らない。
     ///   多い（余分なマテリアルで最後のサブメッシュを重ね描きする）Renderer は、表示用メッシュで最後のサブメッシュを複製して数を揃えてから貼る
     /// - 1 つの Renderer で対象テクスチャを使うスロットが複数あり Tiling/Offset が違うとき、画像の選択マスクは最初のスロットの Tiling/Offset で引く
@@ -361,8 +363,9 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     var o = pair.Value;
                     if (o.materials.Count == 0 || o.displayMesh == o.sourceMesh) continue;
                     var sources = o.sources.ToArray();
-                    nodeOverlays.Add(pair.Key, new NodeOverlay(o.sourceMesh, o.displayMesh, o.baseSlotCount, sources, o.materials.ToArray(),
-                        SourceMaterialsOf(proxyOf[pair.Key], sources), new DragUvs(o.displayMesh, o.segments)));
+                    var upstream = FollowSplit(proxyOf[pair.Key], o.sourceMesh, o.displayMesh, o.baseSlotCount, out int tailCount);
+                    nodeOverlays.Add(pair.Key, new NodeOverlay(o.sourceMesh, upstream, tailCount, o.displayMesh, o.baseSlotCount, sources,
+                        o.materials.ToArray(), SourceMaterialsOf(proxyOf[pair.Key], sources), new DragUvs(o.displayMesh, o.segments)));
                     meshes.Add((o.displayMesh, o.sourceMesh));
                 }
                 if (nodeOverlays.Count == 0) return Task.FromResult<IRenderFilterNode>(new EmptyNode());
@@ -524,10 +527,10 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         /// すでに足してある（長さが baseCount + overlays の数で末尾が一致）なら null（何もしない）。
         /// current の長さが baseCount でない（上流が配列を変えた）ときも、重ね貼りサブメッシュと対応が崩れるので null
         /// </summary>
-        internal static Material[] AppendOverlayMaterials(IReadOnlyList<Material> current, int baseCount, Material[] overlays)
+        internal static Material[] AppendOverlayMaterials(IReadOnlyList<Material> current, int baseCount, Material[] overlays, int tailCount = 0)
         {
             if (current == null || overlays == null || overlays.Length == 0) return null;
-            if (current.Count == baseCount + overlays.Length)
+            if (current.Count == baseCount + overlays.Length + tailCount)
             {
                 bool applied = true;
                 for (int i = 0; i < overlays.Length; i++)
@@ -536,11 +539,29 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 }
                 if (applied) return null;
             }
-            if (current.Count != baseCount) return null;
-            var result = new Material[baseCount + overlays.Length];
+            if (current.Count != baseCount + tailCount) return null;
+            var result = new Material[baseCount + overlays.Length + tailCount];
             for (int i = 0; i < baseCount; i++) result[i] = current[i];
             Array.Copy(overlays, 0, result, baseCount, overlays.Length);
+            for (int i = 0; i < tailCount; i++) result[baseCount + overlays.Length + i] = current[baseCount + i];
             return result;
+        }
+
+        /// <summary>
+        /// 上流の RecolorPreview が「このパーツだけ」でプロキシのメッシュを分けていたら、同じ三角形を表示用メッシュ display でも末尾のサブメッシュへ移す
+        /// （ビルドと同じく「重ね貼り→分割」の順・並びにする。分けたメッシュに直接貼ると、分けたパーツはマテリアルのテクスチャが元と違うので画像が載らない）。
+        /// プロキシに届くメッシュ（引き継ぎの判定に使う。分けていなければ source）を返し、tailCount に足したサブメッシュの数を返す
+        /// </summary>
+        private static Mesh FollowSplit(Renderer proxy, Mesh source, Mesh display, int baseSlotCount, out int tailCount)
+        {
+            tailCount = 0;
+            var upstream = RendererMeshAccess.GetSharedMesh(proxy);
+            if (upstream == source || !Split.SplitMeshCache.TryFind(upstream, out var entry)) return source;
+            // 表示用メッシュは元のスロット数（baseSlotCount）まで揃えてから重ね貼りを足しているので、分けたときと同じ数でなければ番号が合わない
+            if (entry.source != source || entry.materialCount != baseSlotCount) return source;
+            if (!Split.MeshSplitter.SplitInPlace(display, display.subMeshCount, entry.moves, out _)) return source;
+            tailCount = entry.moves.Count;
+            return upstream;
         }
 
         private static void WarnOnce(string key, string message)
@@ -663,6 +684,10 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         private sealed class NodeOverlay
         {
             public readonly Mesh sourceMesh;
+            /// <summary>上流から届くプロキシのメッシュ（sourceMesh か、「このパーツだけ」で分けたもの）。これ以外が届いたら作り直す</summary>
+            public readonly Mesh upstreamMesh;
+            /// <summary>上流が分けて足したサブメッシュの数（マテリアル配列の末尾。重ね貼りのマテリアルはその手前に入れる）</summary>
+            public readonly int tailCount;
             public readonly Mesh displayMesh;
             public readonly int baseSlotCount;
             public readonly DecalOverlayAssembler.OverlaySource[] sources;
@@ -685,10 +710,12 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             /// <summary>ドラッグ中の投影 UV の書き換え（表示用メッシュと同じく Refresh の新旧ノードで共有する）</summary>
             public readonly DragUvs dragUvs;
 
-            public NodeOverlay(Mesh sourceMesh, Mesh displayMesh, int baseSlotCount, DecalOverlayAssembler.OverlaySource[] sources, Material[] materials,
-                Material[] sourceMaterials, DragUvs dragUvs)
+            public NodeOverlay(Mesh sourceMesh, Mesh upstreamMesh, int tailCount, Mesh displayMesh, int baseSlotCount,
+                DecalOverlayAssembler.OverlaySource[] sources, Material[] materials, Material[] sourceMaterials, DragUvs dragUvs)
             {
                 this.sourceMesh = sourceMesh;
+                this.upstreamMesh = upstreamMesh;
+                this.tailCount = tailCount;
                 this.displayMesh = displayMesh;
                 this.baseSlotCount = baseSlotCount;
                 this.sources = sources;
@@ -859,7 +886,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     foreach (var (original, proxy) in pairs)
                     {
                         if (!_overlays.TryGetValue(original, out var o)) continue;
-                        if (RendererMeshAccess.GetSharedMesh(proxy) != o.sourceMesh) return Task.FromResult<IRenderFilterNode>(null);
+                        if (RendererMeshAccess.GetSharedMesh(proxy) != o.upstreamMesh) return Task.FromResult<IRenderFilterNode>(null);
                         if (!o.HasSameSources(proxy)) sameUpstream = false;
                         matched++;
                     }
@@ -904,8 +931,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                             created.Add(material);
                             materials[i] = material;
                         }
-                        overlays.Add(original, new NodeOverlay(o.sourceMesh, o.displayMesh, o.baseSlotCount, o.sources, materials,
-                            SourceMaterialsOf(proxy, o.sources), o.dragUvs));
+                        overlays.Add(original, new NodeOverlay(o.sourceMesh, o.upstreamMesh, o.tailCount, o.displayMesh, o.baseSlotCount,
+                            o.sources, materials, SourceMaterialsOf(proxy, o.sources), o.dragUvs));
                     }
                     if (overlays.Count != _overlays.Count) return Task.FromResult<IRenderFilterNode>(null);
 
@@ -1027,11 +1054,15 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                     var current = RendererMeshAccess.GetSharedMesh(proxy);
                     if (current != o.displayMesh)
                     {
-                        if (current != o.sourceMesh)
+                        if (current != o.upstreamMesh)
                         {
-                            // 上流のフィルタがメッシュを変えている。足したマテリアルが別のサブメッシュを描かないよう、マテリアルも足さない
-                            WarnOnce($"upstream-mesh:{original.GetInstanceID()}",
-                                $"「{original.name}」のメッシュを他のツールのプレビューが差し替えているため、画像のなめらかな貼り付けをプレビューに出せません");
+                            // 上流のフィルタがメッシュを変えている。足したマテリアルが別のサブメッシュを描かないよう、マテリアルも足さない。
+                            // 「このパーツだけ」の分け方が変わった直後（作り直しが届く前）は他のツールの差し替えではないので警告しない
+                            if (!Split.SplitMeshCache.TryFind(current, out _))
+                            {
+                                WarnOnce($"upstream-mesh:{original.GetInstanceID()}",
+                                    $"「{original.name}」のメッシュを他のツールのプレビューが差し替えているため、画像のなめらかな貼り付けをプレビューに出せません");
+                            }
                             return;
                         }
                         RendererMeshAccess.SetSharedMesh(proxy, o.displayMesh);
@@ -1045,7 +1076,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                         proxy.sharedMaterials = o.lastResult;
                         return;
                     }
-                    var result = AppendOverlayMaterials(_buffer, o.baseSlotCount, o.materials);
+                    var result = AppendOverlayMaterials(_buffer, o.baseSlotCount, o.materials, o.tailCount);
                     if (result == null) return;
                     o.lastInput = _buffer.ToArray();
                     o.lastResult = result;

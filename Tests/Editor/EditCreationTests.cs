@@ -502,6 +502,60 @@ namespace Nekoare.ClickRecolor.Tests
             Assert.That(RecolorSceneTool.IsOnDecalImage(component.transform, decal, hit), Is.False);
         }
 
+        // ── 重なった編集を順に選ぶ（ResolveEdit の cycle）──
+
+        [Test]
+        public void 今の編集の範囲をクリックするたびに重なった次の編集へ回る()
+        {
+            RequireMaskGpu();
+            var (component, renderer, texture) = MakeChartAvatar();
+            var first = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue);
+            var second = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null);
+            ToolPanelOverlay.ApplyTargetColor(component, second, Color.red);
+            var hit = MakeChartHit(renderer, texture, 0, ChartPx(16, 12));
+            ToolSession.CurrentEditId = second.id;
+
+            Assert.That(RecolorSceneTool.ResolveEdit(component, hit, null, forceNew: false, cycle: true), Is.SameAs(first));
+            Assert.That(ToolSession.CurrentEditId, Is.EqualTo(first.id));
+            Assert.That(RecolorSceneTool.ResolveEdit(component, hit, null, forceNew: false, cycle: true), Is.SameAs(second), "最後まで行ったら最初に戻る");
+            Assert.That(component.edits.Count, Is.EqualTo(2), "新しい編集は作らない");
+        }
+
+        [Test]
+        public void 今の編集の範囲の外をクリックしたら上に重なった編集を選ぶ()
+        {
+            RequireMaskGpu();
+            var (component, renderer, texture) = MakeChartAvatar();
+            var first = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue);
+            var second = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null);
+            ToolPanelOverlay.ApplyTargetColor(component, second, Color.red);
+            // 今の編集はチャート B
+            var other = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 2, ChartPx(46, 32)), null);
+            ToolPanelOverlay.ApplyTargetColor(component, other, Color.green);
+            ToolSession.CurrentEditId = other.id;
+
+            var resolved = RecolorSceneTool.ResolveEdit(component, MakeChartHit(renderer, texture, 0, ChartPx(16, 12)), null, forceNew: false, cycle: true);
+
+            Assert.That(resolved, Is.SameAs(second));
+        }
+
+        [Test]
+        public void 重なりが無ければ今の編集の範囲をクリックしても今の編集のまま()
+        {
+            RequireMaskGpu();
+            var (component, renderer, texture) = MakeChartAvatar();
+            var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolSession.CurrentEditId = edit.id;
+
+            var resolved = RecolorSceneTool.ResolveEdit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null, forceNew: false, cycle: true);
+
+            Assert.That(resolved, Is.SameAs(edit));
+            Assert.That(component.edits.Count, Is.EqualTo(1));
+        }
+
         // ── 既存を選ぶか新規か（ResolveEdit）──
 
         [Test]
@@ -1358,6 +1412,213 @@ namespace Nekoare.ClickRecolor.Tests
                 }
             }
             Assert.That(problems, Is.Empty, string.Join(" / ", problems));
+        }
+
+        // ── このパーツだけ: 同じ絵を使う別のパーツ ──
+
+        /// <summary>
+        /// 3D で離れた 2 枚の板が同じ UV（チャート A: x = 4..28 px, y = 4..30 px）を使うメッシュの Renderer を、ClickRecolor の下に置く。
+        /// 三角形 0, 1 が手前の板、2, 3 が奥の板（Type-48 のパレットのように、同じ絵を別のパーツが使う形）
+        /// </summary>
+        private (ClickRecolor component, MeshRenderer renderer, Texture2D texture) MakeSharedUvAvatar()
+        {
+            AssetDatabase.CreateAsset(new Texture2D(ChartSize, ChartSize), ChartTextureAssetPath);
+            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(ChartTextureAssetPath);
+
+            var mesh = Track(new Mesh());
+            var quad = new[] { ChartPx(4, 4), ChartPx(28, 4), ChartPx(28, 30), ChartPx(4, 30) };
+            var vertices = new Vector3[8];
+            var uv = new Vector2[8];
+            for (int i = 0; i < 4; i++)
+            {
+                vertices[i] = quad[i];
+                vertices[i + 4] = (Vector3)quad[i] + new Vector3(0f, 0f, 1f);
+                uv[i] = quad[i];
+                uv[i + 4] = quad[i];
+            }
+            mesh.vertices = vertices;
+            mesh.uv = uv;
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
+
+            var root = Track(new GameObject("Avatar"));
+            var body = new GameObject("Body");
+            body.transform.SetParent(root.transform);
+            body.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = body.AddComponent<MeshRenderer>();
+            var material = Track(new Material(Shader.Find("Standard")));
+            material.SetTexture("_MainTex", texture);
+            renderer.sharedMaterials = new[] { material };
+            return (root.AddComponent<ClickRecolor>(), renderer, texture);
+        }
+
+        [Test]
+        public void このパーツだけの編集と同じ絵の別のパーツをクリックすると_新しい編集をこのパーツだけで作る()
+        {
+            RequireMaskGpu();
+            var (component, renderer, texture) = MakeSharedUvAvatar();
+            try
+            {
+                var front = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+                front.separatePart = true;
+                ToolPanelOverlay.ApplyTargetColor(component, front, Color.blue);
+
+                Assert.That(RecolorSceneTool.FindEditContaining(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20))), Is.SameAs(front),
+                    "分けたパーツの中なら今までどおり選ぶ");
+
+                var back = RecolorSceneTool.ResolveEdit(component, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)), null, forceNew: false);
+                Assert.That(back, Is.Not.SameAs(front));
+                Assert.That(back.separatePart, Is.True);
+            }
+            finally
+            {
+                Nekoare.ClickRecolor.Editor.Split.SplitNeed.ClearCache();
+            }
+        }
+
+        [Test]
+        public void 新しく作る操作でも同じ絵の別のパーツならこのパーツだけで始める()
+        {
+            RequireMaskGpu();
+            var (component, renderer, texture) = MakeSharedUvAvatar();
+            try
+            {
+                var front = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+                front.separatePart = true;
+                ToolPanelOverlay.ApplyTargetColor(component, front, Color.blue);
+
+                // Shift＋クリック（必ず新しい編集を作る）
+                var back = RecolorSceneTool.ResolveEdit(component, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)), null, forceNew: true);
+
+                Assert.That(back, Is.Not.SameAs(front));
+                Assert.That(back.separatePart, Is.True);
+            }
+            finally
+            {
+                Nekoare.ClickRecolor.Editor.Split.SplitNeed.ClearCache();
+            }
+        }
+
+        [Test]
+        public void このパーツだけがOFFなら同じ絵の別のパーツをクリックしても今までどおりその編集を選ぶ()
+        {
+            RequireMaskGpu();
+            var (component, renderer, texture) = MakeSharedUvAvatar();
+            var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+
+            // OFF の編集は同じ絵の所すべてに色が付くので、奥の板も範囲の中
+            Assert.That(RecolorSceneTool.FindEditContaining(component, MakeChartHit(renderer, texture, 2, ChartPx(20, 10))), Is.SameAs(edit));
+        }
+
+        [Test]
+        public void このパーツだけなら同じ絵の別のパーツをCtrlクリックで種に足し元の種を外さない()
+        {
+            var (component, renderer, texture) = MakeSharedUvAvatar();
+            var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+            edit.separatePart = true;
+
+            var result = RecolorSceneTool.ResolveSeedToggle(component, edit, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)));
+
+            Assert.That(result, Is.EqualTo(SeedToggleResult.Added));
+            Assert.That(edit.seedTriangle, Is.EqualTo(0), "元の種はそのまま");
+            Assert.That(edit.extraSeeds.Count, Is.EqualTo(1));
+            // 同じパーツ（手前の板の別の三角形）なら今までどおり外す
+            Assert.That(RecolorSceneTool.ResolveSeedToggle(component, edit, MakeChartHit(renderer, texture, 3, ChartPx(8, 20))),
+                Is.EqualTo(SeedToggleResult.Removed));
+        }
+
+        [Test]
+        public void このパーツだけをOFFにすると同じ島になった種をまとめUndoで戻る()
+        {
+            var (component, renderer, texture) = MakeSharedUvAvatar();
+            var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+            edit.separatePart = true;
+            RecolorSceneTool.ResolveSeedToggle(component, edit, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)));
+            Assert.That(edit.extraSeeds.Count, Is.EqualTo(1), "前提: 同じ UV の別パーツを種に足した");
+            Undo.IncrementCurrentGroup();
+
+            // 小窓のトグルと同じ手順（Undo に記録してから OFF にしてまとめる）
+            Undo.RecordObject(component, "Tocolo: このパーツだけを変更");
+            edit.separatePart = false;
+            RecolorSceneTool.MergeSameIslandSeeds(edit);
+            Assert.That(edit.extraSeeds.Count, Is.EqualTo(0), "OFF では同じ島なのでまとめる");
+
+            Undo.PerformUndo();
+            var restored = component.FindEdit(edit.id);
+            Assert.That(restored.separatePart, Is.True);
+            Assert.That(restored.extraSeeds.Count, Is.EqualTo(1), "Ctrl＋Z で種も戻る");
+        }
+
+        [Test]
+        public void このパーツだけがOFFなら同じ絵の別のパーツのCtrlクリックは今までどおり同じ島として外す()
+        {
+            var (component, renderer, texture) = MakeSharedUvAvatar();
+            var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+
+            var result = RecolorSceneTool.ResolveSeedToggle(component, edit, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)));
+
+            Assert.That(result, Is.EqualTo(SeedToggleResult.EditRemoved), "前提: 同じ UV の板は UV の上で 1 つの島");
+        }
+
+        [Test]
+        public void 同じ絵の2つのパーツを種にしても重なりには色変えを1回だけ掛ける()
+        {
+            RequireMaskGpu();
+            var (component, renderer, texture) = MakeSharedUvAvatar();
+            var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+            edit.separatePart = true;
+            edit.perSeedStats = true;
+            RecolorSceneTool.ResolveSeedToggle(component, edit, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)));
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+
+            var users = RecolorPreview.CollectUsers(RecolorSceneTool.CollectPreviewRenderers(component.gameObject), texture);
+            var job = RecolorPipeline.PrepareJob(edit, texture, ChartSize, users);
+            Assert.That(job, Is.Not.Null);
+            Assert.That(job.ShiftParts.Count, Is.EqualTo(2), "前提: 種ごとの部分が 2 つ");
+            var first = FloodFill.ReadR8(job.ShiftParts[0].mask);
+            var second = FloodFill.ReadR8(job.ShiftParts[1].mask);
+            int width = job.ShiftParts[0].mask.width;
+            MaskCache.Trim();
+
+            int inside = 12 * width + 16;
+            Assert.That(first[inside], Is.EqualTo(255), "先の部分はそのまま");
+            Assert.That(second[inside], Is.EqualTo(0), "後の部分からは先の部分の範囲を引く（2 回掛けない）");
+        }
+
+        [Test]
+        public void このパーツだけがOFFでほかのパーツにも色が付くときだけ案内を出す()
+        {
+            var (component, renderer, texture) = MakeSharedUvAvatar();
+            try
+            {
+                var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+                Assert.That(SharedPartHint.Shows(component, edit), Is.True, "OFF で同じ絵の別のパーツがある");
+
+                edit.separatePart = true;
+                Assert.That(SharedPartHint.Shows(component, edit), Is.False, "ON なら出さない");
+            }
+            finally
+            {
+                Nekoare.ClickRecolor.Editor.Split.SplitNeed.ClearCache();
+                SharedPartHint.Clear();
+            }
+        }
+
+        [Test]
+        public void 同じ絵を使うパーツが無ければ案内を出さない()
+        {
+            var (component, renderer, texture) = MakeChartAvatar();
+            try
+            {
+                var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
+                Assert.That(SharedPartHint.Shows(component, edit), Is.False);
+            }
+            finally
+            {
+                Nekoare.ClickRecolor.Editor.Split.SplitNeed.ClearCache();
+                SharedPartHint.Clear();
+            }
         }
 }
 }

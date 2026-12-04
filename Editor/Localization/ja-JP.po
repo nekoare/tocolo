@@ -177,6 +177,15 @@ msgstr "書き出す編集がありません"
 msgid "Inspector:Export:OverlayExcluded"
 msgstr "なめらかに貼るの編集は書き出しの対象外です（ビルドで反映）"
 
+msgid "Inspector:Export:SplitExcluded"
+msgstr "「このパーツだけ」の編集は、メインに焼き込み（マテリアルの差し替えON）のときだけ書き出します。2nd・マスクには出しません"
+
+msgid "Inspector:Export:SplitConfirm"
+msgstr "「このパーツだけ」の書き出しでは、{0} のメッシュを分けて複製（.asset）を保存し、差し替えます。\n元のモデル（FBX）を後から更新しても、分けたメッシュには反映されません。"
+
+msgid "Inspector:Export:SplitConfirmOk"
+msgstr "書き出す"
+
 msgid "Inspector:Export:Second"
 msgstr "2ndに焼き込み"
 
@@ -252,6 +261,9 @@ msgstr "Tocolo: 編集一覧"
 msgid "Scene:Overlay:BoxToggle"
 msgstr "Tocolo: 表示切替"
 
+msgid "Scene:Overlay:SeparatePart"
+msgstr "Tocolo: このパーツだけ"
+
 msgid "Scene:Box:SelectionRange"
 msgstr "選択範囲"
 
@@ -321,6 +333,12 @@ msgstr "このパーツはキメラヘアマスターの対象です。アップ
 msgid "Scene:Panel:HairToolOver"
 msgstr "キメラヘアマスターの色合わせの上に色を重ねます"
 
+msgid "Scene:Panel:HairToolSeparate"
+msgstr "キメラヘアマスターの髪では［このパーツだけ］が使えないため、この編集の色は付きません。［このパーツだけ］をオフにしてください"
+
+msgid "Scene:Match:ColorAdjustNotice"
+msgstr "色調補正を焼き込んでいるため、お手本との合わせ方が少しずれることがあります"
+
 msgid "Scene:Panel:HairToolMerged"
 msgstr "メッシュ統合がONの髪には色を重ねられません。キメラヘアマスターの統合をOFFにするか、エクスポートしてから使ってください"
 
@@ -341,6 +359,18 @@ msgstr "色が狙いとずれます。PoiyomiのColor Adjustが掛かってい�
 
 msgid "Scene:Panel:LilColorAdjust"
 msgstr "色が狙いとずれます。lilToonの色調補正（HSVG）かグラデーションマップが掛かっています。メインカラーの「焼き込み」で焼き込んでから選び直せます。"
+
+msgid "Error:ColorAdjustConflict"
+msgstr "テクスチャ「{0}」は、色調補正の違うマテリアルで使われているため、色調補正を焼き込みませんでした（色調補正はマテリアルに残ります）"
+
+msgid "Scene:Panel:BakeColorAdjust"
+msgstr "色調補正をテクスチャに焼き込む"
+
+msgid "Scene:Panel:ColorAdjustConflict"
+msgstr "このテクスチャは色調補正の違うマテリアルでも使われているため、焼き込めません。"
+
+msgid "Help:BakeColorAdjust"
+msgstr "オンにすると、色調補正（HSVG・グラデーションマップ）をテクスチャに焼き込み、マテリアルの色調補正を外します。色を変えていない所の見た目はそのままで、変えた所は指定した色になります。元のマテリアルは書き換えません（プレビュー・アップロード・書き出しの複製だけ）。"
 
 msgid "Scene:Panel:MainColorTint"
 msgstr "色が狙いとずれます。マテリアルの色（Color）が白以外で、掛け合わされます。"
@@ -436,13 +466,13 @@ msgid "Scene:Color:Target"
 msgstr "色1"
 
 msgid "Scene:Color:Eyedropper"
-msgstr "スポイト: Sceneのモデルをクリックして、その場所の元の色を取ります（Escでやめる）"
+msgstr "スポイト: Sceneのモデルをクリックして、その場所に見えている色を取ります（照明・影は含みません。Escでやめる）"
 
 msgid "Scene:Color:EyedropperShort"
 msgstr "スポイト"
 
 msgid "Scene:Color:EyedropperHint"
-msgstr "スポイト中: モデルをクリックするとその場所の元の色が入ります\n（Escで中止）"
+msgstr "スポイト中: モデルをクリックするとその場所に見えている色が入ります\n（Escで中止）"
 
 msgid "Scene:Color:Hue"
 msgstr "色相"
@@ -640,7 +670,7 @@ msgid "Help:PerSeedStats"
 msgstr "オンにすると、Ctrl＋クリックで足した点ごとに明るさの分布を取り、それぞれを目標の色に揃えます。オフでは全体で1つの分布を取るので、点どうしの明るさの差が保たれます。マテリアルをまたいだ連結でも同様です。"
 
 msgid "Help:Mode"
-msgstr "クリックしたときに、どこまでを色変えの対象にするかを決めます。選んでいる編集にもすぐ反映されます。"
+msgstr "クリックしたときに、どこまでを色変えの対象にするかを決めます。色を決める前の編集にはすぐ反映されます。色を決めた編集を選んでいるときは、選択が外れて次のクリックから新しいモードになります。"
 
 msgid "Help:Mode:Island"
 msgstr "パーツ: クリックしたパーツ（UVのひとかたまり）をまるごと変えます。"
@@ -668,6 +698,27 @@ msgstr "箱の中の色を揃える"
 
 msgid "Help:BoxPerPartStats"
 msgstr "オンにすると、箱に入るパーツ（UVのひとまとまり）ごとに明るさの分布を取り、それぞれを目標の色に揃えます（パーツを複数選んだときの「各点の色を揃える」と同じ）。オフでは箱の中全体で1つの分布を取るので、パーツどうしの明るさの差が保たれます。"
+
+msgid "Scene:Select:SeparatePart"
+msgstr "このパーツだけ"
+
+msgid "Help:SeparatePart"
+msgstr "オンにすると、選んだパーツだけを別のマテリアルとテクスチャで描きます。同じテクスチャの同じ場所を使う他のパーツ（左右で同じ模様のパーツなど）の色は変わりません。ほかのパーツと重なるときだけ、マテリアルとテクスチャが1つずつ増えます。影響範囲がテクスチャ全体・アバター全体のときは使えません。"
+
+msgid "Scene:Select:SeparateScale"
+msgstr "分けたパーツの画質"
+
+msgid "Scene:Select:SeparateScale:Full"
+msgstr "等倍"
+
+msgid "Scene:Select:SeparateScale:Half"
+msgstr "1/2"
+
+msgid "Scene:Select:SeparateScale:Quarter"
+msgstr "1/4"
+
+msgid "Help:SeparateScale"
+msgstr "分けたパーツ用に増えるテクスチャの大きさです。1/2なら増える容量は1/4、1/4なら1/16になります。細かい絵が粗く見えるときは等倍にしてください。"
 
 msgid "Help:Threshold"
 msgstr "どれくらい近い色まで選ぶかです。大きくすると広く、小さくすると狭く選びます。"
@@ -698,6 +749,12 @@ msgstr "根元と毛先など、元の色の明暗差を消して全体を揃え
 
 msgid "Help:Strength"
 msgstr "色変えの不透明度です。１で完全に指定した色になり、下げるほど元の色が残ります。"
+
+msgid "Scene:Color:Fill"
+msgstr "塗りつぶし"
+
+msgid "Help:Fill"
+msgstr "右にするほど、テクスチャの描き込みや陰影を消して、新しい色そのもので塗ります。0なら今までどおりです。グラデーションでは、その場所の色で塗ります。"
 
 msgid "Help:Gradient"
 msgstr "オンにするとSceneに箱が出ます。箱の下端から上端に向けて「色1」から「色2」へ変化します。箱を動かして向きと範囲を決めてください。箱の表示はパネルの横の小窓「表示切替」で切り替えられます。見本の下の▲を押すと、その色をホイールで変えられます。空いた所を押すと途中の色を足せます（6色まで）。途中の▲は左右にドラッグして動かせます。同じ位置に2色置くと、そこで色がくっきり切り替わります。途中の色が持つのは色だけです。陰影の暗さ・ガンマ・不透明度は色1と色2から決まるので、途中の色を選んでいるあいだは灰色になります。"
@@ -779,6 +836,15 @@ msgstr "「{0}」の重ね貼り用マテリアルを作れなかったため、
 
 msgid "Error:OverlayApplyFailed"
 msgstr "「{0}」に画像のなめらかな貼り付けを反映できませんでした（詳しくはConsoleを見てください）"
+
+msgid "Error:ProOutdatedSplit"
+msgstr "有料版が古いため、「このパーツだけ」の編集がアップロードでは同じ場所を使う他のパーツにも掛かります。有料版を更新してください"
+
+msgid "Error:SplitMeshChanged"
+msgstr "「{0}」のメッシュが他のツールで差し替えられているため、「このパーツだけ」で分けられませんでした"
+
+msgid "Error:SplitSlots"
+msgstr "「{0}」はマテリアルの数がサブメッシュの数より少ないか、メッシュのRead/Writeが無効なため、「このパーツだけ」で分けられませんでした"
 
 msgid "Scene:Paint:Label"
 msgstr "範囲をなぞって選ぶ"

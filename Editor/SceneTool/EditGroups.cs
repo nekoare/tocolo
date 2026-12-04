@@ -285,6 +285,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             member.padding = anchor.padding;
             member.paintEdgeOffset = anchor.paintEdgeOffset;
             member.perSeedStats = anchor.perSeedStats;
+            member.separatePart = anchor.separatePart;
+            member.separateTextureScale = anchor.separateTextureScale;
             member.targetColor = anchor.targetColor;
             member.hasTarget = anchor.hasTarget;
             member.confirmed = anchor.confirmed;
@@ -295,6 +297,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             member.hueRetain = anchor.hueRetain;
             member.strength = anchor.strength;
             member.shadingStretch = anchor.shadingStretch;
+            member.fill = anchor.fill;
             member.flattenBase = anchor.flattenBase;
             member.flattenStrength = anchor.flattenStrength;
             member.gradientEnabled = anchor.gradientEnabled;

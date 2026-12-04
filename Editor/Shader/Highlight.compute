@@ -1,10 +1,14 @@
 // 選択範囲のハイライト（設計 §8.3）。プレビューの結果にだけ掛ける（ビルドには乗らない）。
-// out = lerp(in, Tint, mask × 0.5 × 縞)。縞は斜め 8px 幅で 0.35 と 1.0 を交互に取る（静止していても範囲の境目が見える）。
+// out = lerp(in, 縞の色, mask × 0.35 × 縞)。縞は斜め 8px 幅で 0.35 と 1.0 を交互に取る（静止していても範囲の境目が見える）。
+// 縞の色は下の画素の明るさ（Oklab L）で Tint と TintBright を混ぜる。橙 1 色だと白・黄・明るい橙の上で見分けにくいため、明るい所は濃い色にする。
+// さらに縞の所は明るさもずらす（明るい所は暗く、暗い所は明るく）。色を混ぜるだけだと、縞の色と色相・明るさが近い下地（淡いピンクに橙など）で差が出ない。
 //
 // === 色空間 ===
 // In / Out は線形の値（ARGBHalf・sRGB フラグ無しの RT）。Tint も線形で渡すこと（C# 側で変換する）。
 // In と Out は必ず別の RT を渡すこと。
 #pragma kernel CSHighlight
+
+#include "OklabConverter.hlsl"
 
 Texture2D<float4> In;     // 線形 RGB + α（プレビューの結果）
 Texture2D<float> Mask;    // 選択マスク M（0..1）。In と別サイズでもよい（正規化座標で対応させる）
@@ -13,7 +17,8 @@ int Width;                // In / Out の大きさ
 int Height;
 int MaskWidth;
 int MaskHeight;
-float4 Tint;              // ハイライト色（線形 RGB。w は未使用）
+float4 Tint;              // ハイライト色（線形 RGB。w は未使用）。暗い〜中くらいの明るさの所で使う
+float4 TintBright;        // 明るい所のハイライト色（線形 RGB。w は未使用）
 float Phase;              // 縞のずらし（px）。今はアニメしないので 0
 
 // グラデーションの「箱の中だけ」: 箱の外（Y 方向）は色が変わらないので縞も描かない（ColorShift.compute の GradientOutsideBox と同じ判定）
@@ -27,6 +32,13 @@ float BoxHeight;          // 箱の高さ（大きさの y）
 static const float StripeWidth = 8.0;
 static const float StripeLow = 0.35;
 static const float TintAmount = 0.35; // 0.5 から 30% 薄く（ユーザー要望 2026-09-24）
+// この Oklab L の範囲で Tint → TintBright へなめらかに切り替える（sRGB の灰色で約 0.62〜0.79。
+// 中くらいの明るさから寄せると、橙がまだ見える所まで濁った色になる）
+static const float BrightFrom = 0.7;
+static const float BrightTo = 0.85;
+// 縞で明るさ（Oklab L）をずらす量と、暗くするか明るくするかの境目。境目でなめらかに混ぜないのは、混ぜると境目の明るさでずれが 0 になり縞が消えるため
+static const float ShiftAmount = 0.15;
+static const float ShiftPivot = 0.6;
 
 [numthreads(16, 16, 1)]
 void CSHighlight(uint3 id : SV_DispatchThreadID)
@@ -67,6 +79,14 @@ void CSHighlight(uint3 id : SV_DispatchThreadID)
     float band = floor((float(id.x + id.y) + Phase) / StripeWidth);
     float stripe = fmod(abs(band), 2.0) < 0.5 ? 1.0 : StripeLow;
 
+    float3 lab = LinearRGBToOklab(max(src.rgb, 0.0));
+    float lightness = lab.x;
+    float3 tint = lerp(Tint.rgb, TintBright.rgb, smoothstep(BrightFrom, BrightTo, lightness));
+
+    float amount = m * stripe;
+    lab.x += (lightness > ShiftPivot ? -ShiftAmount : ShiftAmount) * amount;
+    float3 shifted = max(OklabToLinearRGB(lab), 0.0);
+
     // α は触らない（透過マスク温存）
-    Out[id.xy] = float4(lerp(src.rgb, Tint.rgb, m * TintAmount * stripe), src.a);
+    Out[id.xy] = float4(lerp(shifted, tint, amount * TintAmount), src.a);
 }

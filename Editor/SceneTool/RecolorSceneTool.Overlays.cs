@@ -36,6 +36,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 // 除外リスト・編集一覧はボタンで開くので、ツールの終了時に閉じるだけ（小窓「表示切替」は SyncDisplayed が開く）
                 if (!displayed) PanelSideOverlay.CloseAll(view);
                 if (!displayed && view.TryGetOverlay(BoxToggleOverlay.Id, out Overlay boxes)) boxes.displayed = false;
+                if (!displayed && view.TryGetOverlay(SeparatePartOverlay.Id, out Overlay separate)) separate.displayed = false;
                 // 更新のお知らせは出す物があるときだけ KeepNoticeAboveHint が開く
                 if (!displayed && view.TryGetOverlay(UpdateNoticeOverlay.Id, out Overlay notice)) notice.displayed = false;
             }

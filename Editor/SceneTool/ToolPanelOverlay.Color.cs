@@ -16,7 +16,13 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             // 「色未設定」と「同じ UV の双子」の案内は 2026-09-24 に撤去（ユーザー判断: 不要）。双子判定自体は残している
             // 髪ツール（キメラヘアマスター）の対象パーツなら、髪ツールとの重なり方を案内する。
             // 編集を作ったときの判定を覚えておかず描くたびに判定する: 髪ツールの削除・有効/無効・統合の切り替えをすぐ案内に映すため
-            DrawHairToolNotice(NDMF.HairToolTargets.RoleOf(edit.seedRenderer));
+            var hairRole = NDMF.HairToolTargets.RoleOf(edit.seedRenderer);
+            DrawHairToolNotice(hairRole);
+            // 髪ツールの出力の上に掛ける髪では、メッシュを分けられないので「このパーツだけ」の編集は掛からない
+            if (hairRole == NDMF.HairToolRole.Over && Split.SplitSelection.IsSeparating(edit))
+            {
+                EditorGUILayout.HelpBox(Locales.Tr("Scene:Panel:HairToolSeparate"), MessageType.Warning);
+            }
             // クリックした場所に lilToon の 2nd／3rd が重なっているときの案内（その編集を選んでいる間だけ）
             var layerNotice = ToolSession.LayerNotice;
             if (ToolSession.LayerNoticeEditId == edit.id)
@@ -31,8 +37,19 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 }
                 if (layerNotice.colorAdjust)
                 {
-                    EditorGUILayout.HelpBox(
-                        Locales.Tr(layerNotice.poiyomi ? "Scene:Panel:PoiColorAdjust" : "Scene:Panel:LilColorAdjust"), MessageType.Info);
+                    // 焼き込めるのは lilToon だけ（Poiyomi の Color Adjust は式が多く写していない）
+                    bool bakeable = !layerNotice.poiyomi && edit.sourceTexture != null;
+                    bool baking = bakeable && component.BakesColorAdjust(edit.sourceTexture);
+                    // lilToon はクリックしたときの判定を使い回さず今のマテリアルの値で見る（手で色調補正を戻したら案内を消す）
+                    bool adjusted = layerNotice.poiyomi || Pipeline.LilColorAdjust.From(layerNotice.material) != null;
+                    // 焼き込むなら「狙いとずれる」は当たらないので出さない。出し分けはトグルを押す前の値で決める（押したイベントの途中で行の数を変えない）
+                    if (adjusted && !baking)
+                    {
+                        EditorGUILayout.HelpBox(
+                            Locales.Tr(layerNotice.poiyomi ? "Scene:Panel:PoiColorAdjust" : "Scene:Panel:LilColorAdjust"), MessageType.Info);
+                    }
+                    // 色調補正を戻した後も、焼き込みが ON なら OFF に戻せるようトグルは出す
+                    if (bakeable && (adjusted || baking)) DrawBakeColorAdjust(component, edit.sourceTexture, baking);
                 }
                 if (layerNotice.mainColorTint) EditorGUILayout.HelpBox(Locales.Tr("Scene:Panel:MainColorTint"), MessageType.Info);
                 // 上の案内はどれもクリックした所のマテリアルの設定で直すので、そのマテリアルを Inspector に出すボタンを 1 つだけ置く
@@ -151,6 +168,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             float previousLabelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = Mathf.Max(previousLabelWidth,
                 SliderLabelWidth(Locales.Tr("Scene:Color:DarkEnd") + suffix2, Locales.Tr("Scene:Color:Strength") + suffix2) + 4f);
+            float sliderLabelWidth = EditorGUIUtility.labelWidth;
             // 表示は「陰影の暗さ」（右ほど暗い）。保存値 darkEndRatio は「暗部の明るさ」（右ほど明るい）なので 1 − 値で表裏を変換する
             float darkEnd, strength;
             using (new EditorGUI.DisabledScope(mid))
@@ -181,6 +199,19 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 EditorUtility.SetDirty(component);
             }
 
+            // 塗りつぶし（右ほど描き込み・陰影を消して新しい色そのものにする）。色 1・色 2 で共通なので途中の色の編集中も触れる
+            EditorGUI.BeginChangeCheck();
+            EditorGUIUtility.labelWidth = sliderLabelWidth;
+            float fill = WithHelp("Help:Fill", () => EditorGUILayout.Slider(Locales.Tr("Scene:Color:Fill"), edit.fill, 0f, 1f));
+            EditorGUIUtility.labelWidth = previousLabelWidth;
+            if (EditorGUI.EndChangeCheck())
+            {
+                BeginDragIfGrabbing("Tocolo: 塗りつぶしを変更");
+                Undo.RecordObject(component, "Tocolo: 塗りつぶしを変更");
+                EditGroups.ForEachInGroup(component, edit, e => e.fill = fill);
+                EditorUtility.SetDirty(component);
+            }
+
             // 陰影の強調・各点の色を揃える・元のグラデーションを打ち消すは「▸ 設定」に畳む
             if (DrawSettingsFoldout(ColorSettingsOpenKey, ColorSettingsChanged(component, edit)))
             {
@@ -204,6 +235,36 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             EditorGUILayout.Space(6);
             using (new SubBlockScope(DecalBlockColor, DecalBlockBorder)) DrawDecal(component, edit);
         }
+
+        /// <summary>
+        /// 注意書き（lilToon の色調補正）の下の「色調補正をテクスチャに焼き込む」。texture を焼き込む一覧に足す／外す。
+        /// 焼き込む設定でも、同じテクスチャを色調補正の違うマテリアルが使っていれば焼けないので、その案内も出す
+        /// </summary>
+        private static void DrawBakeColorAdjust(ClickRecolor component, Texture2D texture, bool baking)
+        {
+            // 全 Renderer のマテリアルをたどるので、Layout のときだけ判定して覚える（続くイベントでも同じ値を使い、案内の行の数も揃う）
+            if (Event.current.type == EventType.Layout)
+            {
+                bool found = false;
+                if (baking) Pipeline.LilColorAdjust.Resolve(component, texture, RecolorSceneTool.CollectPreviewRenderers(component.gameObject), out found);
+                s_bakeConflict = found;
+            }
+            bool conflict = baking && s_bakeConflict;
+            bool next = WithHelp("Help:BakeColorAdjust",
+                () => EditorGUILayout.ToggleLeft(Locales.Tr("Scene:Panel:BakeColorAdjust"), baking));
+            if (next != baking)
+            {
+                Undo.RecordObject(component, "Tocolo: 色調補正の焼き込みを変更");
+                component.bakeColorAdjustTextures ??= new System.Collections.Generic.List<Texture2D>();
+                if (next) component.bakeColorAdjustTextures.Add(texture);
+                else component.bakeColorAdjustTextures.RemoveAll(t => t == texture);
+                EditorUtility.SetDirty(component);
+            }
+            if (conflict) EditorGUILayout.HelpBox(Locales.Tr("Scene:Panel:ColorAdjustConflict"), MessageType.Warning);
+        }
+
+        /// <summary>直近の Layout で判定した「焼き込めない（値の違うマテリアルが同じテクスチャを使う）」</summary>
+        private static bool s_bakeConflict;
 
         private const float EyedropperButtonSize = 26f;
         private static GUIContent s_eyedropperContent;
@@ -378,7 +439,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             EditorGUIUtility.AddCursorRect(originalRect, MouseCursor.Link);
             if (GUI.Button(originalRect, GUIContent.none, GUIStyle.none)) ResetEditingColor(component, edit, target);
 
-            // 編集中の色（色 1・色 2・途中の色）
+            // 編集中の色（色 1・色 2・途中の色）。Unity 標準のスポイト（画面の画素を取る）は置かない: Scene のモデルから取ると照明・影の入った色になり、
+            // 新しい色に入れると狙いより暗くなる。モデルからはパネルのスポイト（テクスチャの色）で取る
             var editing = EditingColor(edit, target);
             EditorGUI.DrawRect(targetRect, new Color(editing.r, editing.g, editing.b, 1f));
 

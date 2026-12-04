@@ -28,6 +28,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private const float MarkSize = 10f;
 
         private static float s_naturalHeight;
+        private static float s_lastScale = 1f;
+
+        /// <summary>表示中の位置と大きさ。小窓「このパーツだけ」が重ならないよう避けるのに使う</summary>
+        internal static bool TryGetShownRect(SceneView view, out Rect rect) =>
+            PanelSideOverlay.TryGetShownRect(view, Id, Width * s_lastScale, (s_naturalHeight > 0f ? s_naturalHeight : 44f) * s_lastScale, out rect);
 
         /// <summary>保存レイアウトの復元より後にツールの状態へ合わせる（表示は SyncDisplayed が決める）</summary>
         public override void OnCreated()
@@ -58,10 +63,13 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>
-        /// パネルの左隣（左に余白が無ければ右隣。除外リストと同じ）、縦はパネルのグラデーション・画像のブロックの高さに置く。
-        /// 除外リスト・編集一覧と重なるならその下へ（下に入らなければ外側の隣へ）ずらし、Scene ビューの下に見切れないよう収める
+        /// パネルの左隣（左に余白が無ければ右隣。除外リストと同じ）、縦はパネルの上端から offsetY（負ならパネルの上端）の高さに置く。
+        /// 除外リスト・編集一覧と重なるならその下へ（下に入らなければ外側の隣へ）ずらし、Scene ビューの下に見切れないよう収める。
+        /// 小窓「このパーツだけ」（範囲ブロックの高さ）も同じ置き方を使う。avoid があれば、最後にそれと重ならないよう下（入らなければ上）へずらす
+        /// （位置の書き換えは 1 回にする。呼び出し側で置き直すと毎回 2 回書き換わり、描き直しが続く）
         /// </summary>
-        private static void PlaceNextToPanel(SceneView view, Overlay overlay, float ownWidth, float ownHeight)
+        internal static void PlaceNextToPanel(SceneView view, Overlay overlay, float ownWidth, float ownHeight, float offsetY, string label,
+            Rect? avoid = null)
         {
             try
             {
@@ -73,7 +81,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 var p = panel.floatingPosition;
                 float x = p.x - ownWidth - SideGap;
                 if (x < 0f) x = p.x + panelWidth + SideGap;
-                float y = p.y + Mathf.Max(ToolPanelOverlay.BoxBlocksOffsetY, 0f);
+                float y = p.y + Mathf.Max(offsetY, 0f);
                 float viewHeight = view.position.height;
                 if (PanelSideOverlay.TryGetAnyShownRect(view, out var side) && new Rect(x, y, ownWidth, ownHeight).Overlaps(side))
                 {
@@ -87,12 +95,18 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 }
                 if (viewHeight > 0f) y = Mathf.Min(y, viewHeight - ownHeight - ViewMargin);
                 y = Mathf.Max(y, ToolPanelOverlay.TopMargin);
+                if (avoid.HasValue && new Rect(x, y, ownWidth, ownHeight).Overlaps(avoid.Value))
+                {
+                    float below = avoid.Value.yMax + SideGap * 2f;
+                    y = viewHeight <= 0f || below + ownHeight + ViewMargin <= viewHeight ? below : avoid.Value.y - ownHeight - SideGap * 2f;
+                    y = Mathf.Max(y, ToolPanelOverlay.TopMargin);
+                }
                 var target = new Vector2(x, y);
                 if ((overlay.floatingPosition - target).sqrMagnitude > 0.25f) overlay.floatingPosition = target;
             }
             catch (System.Exception e)
             {
-                Debug.LogWarning($"[Tocolo] 箱の小窓の位置を設定できませんでした: {e.Message}");
+                Debug.LogWarning($"[Tocolo] {label}の小窓の位置を設定できませんでした: {e.Message}");
             }
         }
 
@@ -101,9 +115,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             // 大きさはパネルの倍率に追従（自分のつまみは無し）。位置は毎回パネルの隣に置き直す
             float height = s_naturalHeight > 0f ? s_naturalHeight : 44f;
             var scope = OverlayScaler.Begin(this, Width, height, ToolPanelOverlay.Id);
+            s_lastScale = scope.scale;
             if (Event.current.type == EventType.Layout)
             {
-                PlaceNextToPanel(containerWindow as SceneView, this, Width * scope.scale, height * scope.scale + FrameHeight);
+                PlaceNextToPanel(containerWindow as SceneView, this, Width * scope.scale, height * scope.scale + FrameHeight,
+                    ToolPanelOverlay.BoxBlocksOffsetY, "表示切替");
             }
             var rect = EditorGUILayout.BeginVertical(GUILayout.Width(Width));
             if (Event.current.type == EventType.Repaint && rect.height > 0f)

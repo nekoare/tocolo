@@ -128,6 +128,71 @@ namespace Nekoare.ClickRecolor.Tests
             }
         }
 
+        /// <summary>同じ UV（全面）を使う 2 枚の四角形: 三角形 0, 1 が左（x = −2 の辺り）、2, 3 が右（x = +2 の辺り）。ルートは原点</summary>
+        private (Transform root, MeshRenderer renderer) MakeSharedUvPlates(Texture2D texture)
+        {
+            var mesh = Track(new Mesh());
+            var vertices = new List<Vector3>();
+            var uv = new List<Vector2>();
+            foreach (float cx in new[] { -2f, 2f })
+            {
+                vertices.Add(new Vector3(cx - 0.5f, -0.5f, 0f));
+                vertices.Add(new Vector3(cx + 0.5f, -0.5f, 0f));
+                vertices.Add(new Vector3(cx - 0.5f, 0.5f, 0f));
+                vertices.Add(new Vector3(cx + 0.5f, 0.5f, 0f));
+                uv.Add(new Vector2(0f, 0f));
+                uv.Add(new Vector2(1f, 0f));
+                uv.Add(new Vector2(0f, 1f));
+                uv.Add(new Vector2(1f, 1f));
+            }
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uv);
+            mesh.triangles = new[] { 0, 2, 1, 2, 3, 1, 4, 6, 5, 6, 7, 5 };
+
+            var root = Track(new GameObject("Root")).transform;
+            var child = new GameObject("Plates");
+            child.transform.SetParent(root, false);
+            child.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = child.AddComponent<MeshRenderer>();
+            var material = Track(new Material(Shader.Find("Standard")));
+            material.SetTexture("_MainTex", texture);
+            renderer.sharedMaterial = material;
+            return (root, renderer);
+        }
+
+        private static Dictionary<(Renderer, int), HashSet<int>> LeftPlate(Renderer renderer) =>
+            new Dictionary<(Renderer, int), HashSet<int>> { { (renderer, 0), new HashSet<int> { 0, 1 } } };
+
+        [Test]
+        public void 三角形を絞ると同じUVのほかのパーツの位置で上書きされない()
+        {
+            var texture = Track(new Texture2D(4, 4));
+            var (root, renderer) = MakeSharedUvPlates(texture);
+            var renderers = new Renderer[] { renderer };
+            int center = Size / 2 * Size + Size / 2;
+
+            var onlyLeft = ReadFloat(PositionMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TriangleFilter.Only(LeftPlate(renderer))));
+            Assert.That(onlyLeft[center].r, Is.EqualTo(-2f).Within(0.1f), "左の板だけ描けば左の位置");
+
+            var exceptLeft = ReadFloat(PositionMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TriangleFilter.Except(LeftPlate(renderer))));
+            Assert.That(exceptLeft[center].r, Is.EqualTo(2f).Within(0.1f), "左の板を除けば右の位置");
+        }
+
+        [Test]
+        public void 絞り込みが違えば別の位置マップを作り_同じならキャッシュを使う()
+        {
+            var texture = Track(new Texture2D(4, 4));
+            var (root, renderer) = MakeSharedUvPlates(texture);
+            var renderers = new Renderer[] { renderer };
+
+            var all = PositionMap.GetOrBuild(root, renderers, texture, Size, Size);
+            var left = PositionMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TriangleFilter.Only(LeftPlate(renderer)));
+            var leftAgain = PositionMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TriangleFilter.Only(LeftPlate(renderer)));
+
+            Assert.That(left, Is.Not.SameAs(all));
+            Assert.That(leftAgain, Is.SameAs(left));
+        }
+
         [Test]
         public void 描かれない画素は_A_が_0_で_キャッシュは同じ_RT_を返す()
         {

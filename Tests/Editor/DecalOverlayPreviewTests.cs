@@ -412,6 +412,22 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
+        public void AppendOverlayMaterials_このパーツだけで足したマテリアルの手前に入れる()
+        {
+            var a = Track(new Material(Shader.Find("Standard")));
+            var part = Track(new Material(Shader.Find("Standard")));
+            var overlay = Track(new Material(Shader.Find("Standard")));
+            var overlays = new[] { overlay };
+
+            // 表示用メッシュの並び（元・重ね貼り・分けたパーツ）にマテリアルを合わせる
+            var result = DecalOverlayPreview.AppendOverlayMaterials(new[] { a, part }, 1, overlays, 1);
+            Assert.That(result, Is.EqualTo(new[] { a, overlay, part }));
+            Assert.That(DecalOverlayPreview.AppendOverlayMaterials(result, 1, overlays, 1), Is.Null);
+            // 分けた数と合わない配列には足さない
+            Assert.That(DecalOverlayPreview.AppendOverlayMaterials(new[] { a }, 1, overlays, 1), Is.Null);
+        }
+
+        [Test]
         public void AppendOverlayMaterials_上流が配列の長さを変えていたら足さない()
         {
             var a = Track(new Material(Shader.Find("Standard")));

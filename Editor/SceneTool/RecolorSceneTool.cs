@@ -266,6 +266,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             var e = Event.current;
             // 小窓「箱を表示」はグラデーションか画像が ON の編集を選んでいる間だけ出す（Prefab 編集中は出さない）
             if (e.type == EventType.Layout) BoxToggleOverlay.SyncDisplayed(sceneView);
+            // 小窓「このパーツだけ」は、ほかのパーツにも色が付く編集か ON の編集を選んでいる間だけ出す
+            if (e.type == EventType.Layout) SeparatePartOverlay.SyncDisplayed(sceneView);
             // 更新のお知らせ（同意の確認か新しい版）は出す物があるときだけ、「操作」の小窓の上に出す
             if (e.type == EventType.Layout) KeepNoticeAboveHint(sceneView);
             // control ID の並びを全イベントで一定にするため、分岐より前に取る（印付きにして、他の部品の数で番号がずれないようにする）
@@ -493,8 +495,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     var start = _imagePressStart;
                     // 掴んだマウスを放すと、次のイベントで DrawDecalBox がドラッグの終わり（フル解像度での作り直し）と Undo のまとめを締める
                     EndPress();
-                    // 動かさずに離した: 画像の上ならふつうのクリック（その編集を選び直す）。シールの枠の中なら、枠の向こうの物は選ばずシールを選んだまま
-                    if (!moved && !fromFrame) Pick(root, start, forceNew: false, toggleSeed: false);
+                    // 動かさずに離した: 画像の上ならふつうのクリック（その編集を選び直す）。シールの枠の中なら、枠の向こうの物は選ばずシールを選んだまま。
+                    // 重なった次の編集へは回さない（画像を掴み損ねただけで下の編集に移らないように）
+                    if (!moved && !fromFrame) Pick(root, start, forceNew: false, toggleSeed: false, cycle: false);
                     sceneView.Repaint();
                     return;
                 }
@@ -671,7 +674,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 {
                     ToolSession.LastPick = startHit;
                     ToolSession.LastPickColor = SampleSwatchColor(startHit);
+                    FindEditContaining(component, startHit, null, out bool underSeparatedPart);
                     edit = CreateEditFromHit(component, startHit, ToolSession.LastPickColor);
+                    StartSeparatedIfShared(component, edit, underSeparatedPart);
                 }
                 else
                 {
@@ -711,9 +716,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>
         /// クリック位置を拾い、編集を選ぶか作る。forceNew = false なら、色を決めた既存の編集の範囲に当たったときその編集を選ぶ
         /// （新しい編集は作らない）。forceNew = true（Shift＋クリック）なら常に新しい編集を作る。
-        /// toggleSeed = true（Ctrl＋クリック）で root に現在の編集があれば、編集は作らずその編集の種を足す／外す（ResolveSeedToggle。forceNew より優先）
+        /// toggleSeed = true（Ctrl＋クリック）で root に現在の編集があれば、編集は作らずその編集の種を足す／外す（ResolveSeedToggle。forceNew より優先）。
+        /// cycle なら、今の編集の範囲のクリックで、そこに重なった次の編集を選ぶ（ResolveEdit）。
+        /// 編集を選んだ・作った・種を足し外ししたら、［選択範囲］が OFF でも少しの間だけ範囲をハイライトする（ToolSession.BeginHighlightFlash）
         /// </summary>
-        private void Pick(GameObject root, Vector2 mousePosition, bool forceNew, bool toggleSeed)
+        private void Pick(GameObject root, Vector2 mousePosition, bool forceNew, bool toggleSeed, bool cycle = true)
         {
             if (_picker == null) _picker = new ScenePicker(); // ドメインリロード直後の保険
             CollectPickRenderers(root);
@@ -751,7 +758,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     var edit = current != null ? current.FindEdit(ToolSession.CurrentEditId) : null;
                     if (edit != null)
                     {
+                        ToolSession.BeginHighlightFlash();
                         ResolveSeedToggle(current, edit, hit, ToolSession.LastPickColor);
+                        ToolSession.PublishHighlight();
                         ToolSession.LayerNoticeEditId = ToolSession.CurrentEditId;
                         return;
                     }
@@ -763,7 +772,13 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 {
                     // コンポーネントが無ければ既存の編集も無く、新しい編集を作るので、ここで付けてよい
                     var component = TargetResolver.GetOrAddComponent(root);
-                    if (component != null) ResolveEdit(component, hit, ToolSession.LastPickColor, forceNew);
+                    if (component != null)
+                    {
+                        ToolSession.BeginHighlightFlash();
+                        ResolveEdit(component, hit, ToolSession.LastPickColor, forceNew, cycle);
+                        // 同じ編集を選び直したとき（CurrentEditId が変わらない）も出す
+                        ToolSession.PublishHighlight();
+                    }
                     ToolSession.LayerNoticeEditId = ToolSession.CurrentEditId;
                 }
             }
@@ -913,15 +928,19 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             }
         }
 
-        /// <summary>スポイト: mousePosition の下のモデルの元の色（見本色と同じ取り方）を現在の編集の色に入れ、スポイトを終える。当たらなければ何もしない</summary>
+        /// <summary>
+        /// スポイト: mousePosition の下のモデル（アバターの外の物も）に見えている色（プレビューの結果。色を変えていない所・プレビューが無いときは見本色と同じ取り方の元の色）を
+        /// 現在の編集の色に入れ、スポイトを終える。当たらなければ何もしない
+        /// </summary>
         private void PickColorWithEyedropper(GameObject root, Vector2 mousePosition)
         {
             if (_picker == null) _picker = new ScenePicker(); // ドメインリロード直後の保険
             CollectPickRenderers(root);
             var ray = HandleUtility.GUIPointToWorldRay(mousePosition);
-            CollectVisibleRenderers(mousePosition, root, _visibleRenderers);
+            // 色を取るだけなので、アバターの外の物（別のアバター・小物）にも当てる。除外リストはアバターの中の選び方の設定なので見ない
+            CollectVisibleRenderers(mousePosition, null, _visibleRenderers);
             if (!TryPickVisible(_visibleRenderers, ray, out var hit)) return;
-            var color = SampleSwatchColor(hit);
+            var color = DisplayedColor.Sample(hit) ?? SampleSwatchColor(hit);
             if (!color.HasValue) return;
 
             var component = root.GetComponent<ClickRecolor>();

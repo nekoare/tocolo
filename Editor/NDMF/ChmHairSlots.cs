@@ -12,18 +12,21 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
     {
         public readonly Texture2D source;
         public readonly Texture2D baseTexture;
+        /// <summary>「このパーツだけ」のグループの鍵（SplitPlan.Group.key）。null なら分けていない三角形が使う結果</summary>
+        public readonly string splitKey;
 
-        public TextureUnit(Texture2D source, Texture2D baseTexture)
+        public TextureUnit(Texture2D source, Texture2D baseTexture, string splitKey = null)
         {
             this.source = source;
             this.baseTexture = baseTexture;
+            this.splitKey = splitKey;
         }
 
         // 参照（ReferenceEquals）では比べない: MaxSize やミップマップを変えて再インポートすると、Unity はテクスチャの C# 側の
         // オブジェクトを作り直すことがあり、マテリアルが返すテクスチャとコンポーネントの編集が持つテクスチャが同じ ID の別オブジェクトになる。
         // 参照で比べると結果を引き当てられず、そのテクスチャだけプレビューが外れる
         public bool Equals(TextureUnit other) =>
-            IdOf(source) == IdOf(other.source) && IdOf(baseTexture) == IdOf(other.baseTexture);
+            IdOf(source) == IdOf(other.source) && IdOf(baseTexture) == IdOf(other.baseTexture) && splitKey == other.splitKey;
 
         public override bool Equals(object obj) => obj is TextureUnit other && Equals(other);
 
@@ -31,7 +34,17 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         {
             unchecked
             {
-                return IdOf(source) * 397 ^ IdOf(baseTexture);
+                return (IdOf(source) * 397 ^ IdOf(baseTexture)) * 397 ^ (splitKey != null ? splitKey.GetHashCode() : 0);
+            }
+        }
+
+        /// <summary>結果の鍵のハッシュに「このパーツだけ」のグループを畳む。分けていなければそのまま</summary>
+        internal static int FoldSplit(int hash, string splitKey)
+        {
+            if (splitKey == null) return hash;
+            unchecked
+            {
+                return hash * 31 + splitKey.GetHashCode();
             }
         }
 

@@ -45,14 +45,21 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             int selected = FitsToolbarInBlock(modeLabels)
                 ? GUILayout.Toolbar(current, modeLabels)
                 : GUILayout.SelectionGrid(current, modeLabels, 2);
-            // 次のクリックで作る編集の選択仕様になる。現在の編集があればその編集にも即反映する
-            // （設計 §5.3: ボタンはプリセット、調整は現在の編集に効く。色や暗部の明るさなどは保つ）
+            // 次のクリックで作る編集の選択仕様になる。色を決める前の編集（クリック直後の仮の編集）にはそのまま反映する
+            // （クリックしてからモードを選び直せるように。色や暗部の明るさなどは保つ）。
+            // 色を決めた編集は書き換えず、選択を外す: 次に別のモードで作ろうとして押すと、仕上げた編集の範囲が変わってしまうため
             if (selected != current)
             {
                 var preset = ModeButtonOrder[selected];
                 ToolSession.Preset = preset;
                 var component = root.GetComponent<ClickRecolor>();
                 var edit = component != null ? component.FindEdit(ToolSession.CurrentEditId) : null;
+                if (edit != null && edit.IsKept)
+                {
+                    ToolSession.CurrentEditId = null;
+                    // この下の部品（色・設定）は今の編集があるときだけ描くので、Layout で数えた並びとずれないよう描画を打ち切る
+                    GUIUtility.ExitGUI();
+                }
                 if (edit != null)
                 {
                     Undo.RecordObject(component, "Tocolo: 影響範囲を変更");
@@ -220,6 +227,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     EditorUtility.SetDirty(component);
                 }
             }
+            // ［このパーツだけ］・分けたパーツの画質は、要るときだけ出る小窓「このパーツだけ」（SeparatePartOverlay）に置く
             // ゴマ塩除去は色モードだけ（UV アイランドモードは島単位なので不要）
             if (edit.mode == SelectionMode.Color)
             {
