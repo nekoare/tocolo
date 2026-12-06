@@ -585,6 +585,21 @@ msgstr "이미지"
 msgid "Scene:Box:TopTooltip"
 msgstr "누르면 꼭대기 점을 Scene에 표시해서 움직일 수 있어요. 누르지 않으면 숨겨요."
 
+msgid "Scene:Box:GradientDirection"
+msgstr "끝 방향"
+
+msgid "Scene:Box:DirectionTooltip"
+msgstr "누르면 끝 방향 화살표를 Scene에 표시해서 움직일 수 있어요. 누르지 않으면 숨겨요."
+
+msgid "Scene:Color:GradientTipMode"
+msgstr "끝 정하기"
+
+msgid "Scene:Color:GradientTipMode:Top"
+msgstr "꼭대기"
+
+msgid "Scene:Color:GradientTipMode:Direction"
+msgstr "방향"
+
 msgid "Scene:Box:Tooltip"
 msgstr "누른 박스를 Scene에 표시해서 움직일 수 있게 해요. 누르지 않은 박스는 숨겨요."
 
@@ -763,10 +778,13 @@ msgid "Help:GradientInsideOnly"
 msgstr "켜면 박스의 위쪽 끝보다 위와 아래쪽 끝보다 아래는 색을 바꾸지 않고 원래 색으로 남기며, 박스 높이 범위만 그라데이션이 돼요. 가로 방향은 박스로 자르지 않아요. 끄면 위아래 바깥쪽도 끝의 색으로 이어져요."
 
 msgid "Help:GradientShape"
-msgstr "박스는 Scene 박스의 아래에서 위로 색1→색2가 돼요. 끝 그라데는 가닥(이어진 면의 묶음)마다 꼭대기에서 가장 먼 곳을 끝으로 보고, 끝이 색1, 끝에서 지정한 길이만큼 떨어진 곳이 색2가 돼요. 꼭대기는 Scene의 점으로 옮길 수 있어요."
+msgstr "박스는 Scene 박스의 아래에서 위로 색1→색2가 돼요. 끝 그라데는 가닥(이어진 면의 묶음)마다 꼭대기에서 가장 먼 곳과 중간에서 갈라진 다발의 끝을 끝으로 보고, 끝이 색1, 끝에서 지정한 길이만큼 떨어진 곳이 색2가 돼요. 꼭대기는 Scene의 점으로 옮길 수 있어요."
 
 msgid "Help:GradientTipLength"
 msgstr "끝에서 색2가 될 때까지의 길이예요. cm는 면을 따라 잰 거리, %는 가닥마다의 길이에 대한 비율이에요(짧은 가닥도 긴 가닥도 같은 비율이 돼요). 나머지를 원래 색으로 두고 싶으면 색2의 불투명도를 0으로 하세요(끝에서 원래 색으로 부드럽게 돌아가요)."
+
+msgid "Help:GradientTipMode"
+msgstr "가닥의 어디를 끝으로 볼지 정하는 방법이에요. '꼭대기'는 Scene의 점에서 가장 먼 곳을 끝으로 봐요. 머리에서 퍼지는 머리카락 전체에 맞아요. '방향'은 Scene의 화살표 방향으로 가장 멀리 나아간 곳을 끝으로 봐요. 귀나 꼬리처럼 끝이 아래에 있지 않은 파츠에 맞아요. Scene의 고리를 돌리거나 화살표 끝을 드래그하면 방향이 바뀌어요."
 
 msgid "Help:Padding"
 msgstr "파츠 주변의 UV에서 쓰이지 않는 부분까지 색을 넓히는 폭(픽셀)이에요. 이음매에 원래 색의 선이 보이면 올려 주세요. 마이너스로 하면 반대로 선택 범위의 가장자리를 깎아요."

@@ -179,6 +179,13 @@ namespace Nekoare.ClickRecolor
         public Vector3 gradientTipTop;
         /// <summary>てっぺんの初期値（選択範囲から決めた位置）を入れたか。「毛先から」に初めて切り替えたときに入れる</summary>
         public bool gradientTipTopInitialized;
+        /// <summary>毛先から: 毛先の決め方（てっぺんから一番遠い所／向きへ一番進んだ所）</summary>
+        public GradientTipMode gradientTipMode;
+        /// <summary>
+        /// 毛先から: 毛先のある向きを、真下をこの回転で回した向きとして持つ（対象ルートのローカル）。gradientTipMode が Direction のときだけ使う。
+        /// 向きのベクトルで持つと、Scene の回転ギズモの輪の姿勢（向きまわりのひねり）を覚えられず、回している途中で輪がぶれる
+        /// </summary>
+        public Quaternion gradientTipRotation = Quaternion.identity;
         /// <summary>
         /// グラデーションを一度 ON にして初期値（色 2・箱）を入れたか。OFF→ON では入れ直さず前の内容を使う（ユーザー要望 2026-10-05）。
         /// 初期値に戻すのはパネルの［リセット］（GradientBox.ResetSettings）

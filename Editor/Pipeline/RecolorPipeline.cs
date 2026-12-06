@@ -1398,14 +1398,14 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         }
 
         /// <summary>
-        /// 編集 → その編集のてっぺんで作った毛先マップ（TipMap。キャッシュ所有）を返す関数。位置マップと同じ Renderer・大きさ・膨張回数で作る。
+        /// 編集 → その編集の毛先の基準（てっぺんか向き）で作った毛先マップ（TipMap。キャッシュ所有）を返す関数。位置マップと同じ Renderer・大きさ・膨張回数で作る。
         /// 文脈（root・renderers）が無ければ null（毛先からのグラデーションは掛けない）
         /// </summary>
         internal static System.Func<RecolorEdit, Texture> TipMapResolver(PipelineInput input, int width, int height)
         {
             if (input == null || input.root == null || input.renderers == null) return null;
             int fill = FillIterations(input.jobs);
-            return edit => TipMap.GetOrBuild(input.root, input.renderers, input.sourceAsset, width, height, fill, edit.gradientTipTop, input.triangleFilter);
+            return edit => TipMap.GetOrBuild(input.root, input.renderers, input.sourceAsset, width, height, fill, TipReference.Of(edit), input.triangleFilter);
         }
 
         /// <summary>

@@ -106,7 +106,7 @@ namespace Nekoare.ClickRecolor.Tests
             var texture = Track(new Texture2D(4, 4));
             var (root, renderer) = MakeScene(texture);
 
-            var map = TipMap.GetOrBuild(root, new Renderer[] { renderer }, texture, Size, Size, 0, new Vector3(0f, 0.1f, 0f));
+            var map = TipMap.GetOrBuild(root, new Renderer[] { renderer }, texture, Size, Size, 0, TipReference.FromTop(new Vector3(0f, 0.1f, 0f)));
 
             Assert.That(map, Is.Not.Null, "TipMap.shaderが読み込めません（.metaのGUIDを確認）");
             var pixels = ReadFloat(map);
@@ -128,15 +128,46 @@ namespace Nekoare.ClickRecolor.Tests
             var (root, renderer) = MakeScene(texture);
             var renderers = new Renderer[] { renderer };
 
-            var first = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, new Vector3(0f, 0.1f, 0f));
-            var again = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, new Vector3(0f, 0.1f, 0f));
-            var moved = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, new Vector3(0f, -1f, 0f));
+            var first = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TipReference.FromTop(new Vector3(0f, 0.1f, 0f)));
+            var again = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TipReference.FromTop(new Vector3(0f, 0.1f, 0f)));
+            var moved = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TipReference.FromTop(new Vector3(0f, -1f, 0f)));
 
             Assert.That(again, Is.SameAs(first));
             Assert.That(moved, Is.Not.SameAs(first));
             // てっぺんを帯の下に置くと、上の端が毛先になる（上の端の距離が 0 に近い）
             var pixels = ReadFloat(moved);
             Assert.That(pixels[(Size - 1) * Size + Size / 2].r, Is.LessThan(0.02f));
+        }
+
+        [Test]
+        public void 同じ向きなら同じRTを返し_向きを変えると作り直す()
+        {
+            var texture = Track(new Texture2D(4, 4));
+            var (root, renderer) = MakeScene(texture);
+            var renderers = new Renderer[] { renderer };
+
+            var down = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TipReference.Toward(Vector3.down));
+            var again = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TipReference.Toward(Vector3.down));
+            var up = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TipReference.Toward(Vector3.up));
+
+            Assert.That(again, Is.SameAs(down));
+            Assert.That(up, Is.Not.SameAs(down));
+            // 上向きにすると、上の端が毛先になる（上の端の距離が 0 に近い）
+            var pixels = ReadFloat(up);
+            Assert.That(pixels[(Size - 1) * Size + Size / 2].r, Is.LessThan(0.02f));
+        }
+
+        [Test]
+        public void てっぺんと向きは同じ値でも別の毛先マップになる()
+        {
+            var texture = Track(new Texture2D(4, 4));
+            var (root, renderer) = MakeScene(texture);
+            var renderers = new Renderer[] { renderer };
+
+            var top = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TipReference.FromTop(Vector3.down));
+            var direction = TipMap.GetOrBuild(root, renderers, texture, Size, Size, 0, TipReference.Toward(Vector3.down));
+
+            Assert.That(direction, Is.Not.SameAs(top));
         }
     }
 }

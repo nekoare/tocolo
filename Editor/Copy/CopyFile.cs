@@ -49,6 +49,8 @@ namespace Nekoare.ClickRecolor.Editor.Copy
         public Quaternion decalBoxRotation = Quaternion.identity;
         public Vector3 decalBoxSize = Vector3.one;
         public Vector3 gradientTipTop;
+        /// <summary>毛先の向き（髪基準）。この値が無い版で書き出したファイルでは長さ 0 のままで、読み込むと真下になる</summary>
+        public Vector3 gradientTipDirection;
         public float gradientTipLength;
     }
 

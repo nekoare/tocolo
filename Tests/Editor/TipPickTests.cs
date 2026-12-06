@@ -14,7 +14,7 @@ namespace Nekoare.ClickRecolor.Tests
             // 縦に並んだ 4 頂点の帯: 下端（y = 0）が毛先
             var positions = new[] { new Vector3(0f, 0f, 0f), new Vector3(0.01f, 0f, 0f), new Vector3(0f, 0.1f, 0f), new Vector3(0.01f, 0.1f, 0f) };
             var triangles = new[] { 0, 2, 1, 1, 2, 3 };
-            var result = TipDistance.Compute(positions, triangles, new Vector3(0.005f, 1f, 0f));
+            var result = TipDistance.Compute(positions, triangles, TipReference.FromTop(new Vector3(0.005f, 1f, 0f)));
 
             // 三角形 0 の、頂点 0 と頂点 2 の真ん中（高さ 5cm）
             Assert.That(TipMap.TrySampleTriangle(result, triangles, 0, new Vector3(0.5f, 0.5f, 0f), out float distance, out float length), Is.True);
@@ -27,7 +27,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var positions = new[] { Vector3.zero, Vector3.right, Vector3.up };
             var triangles = new[] { 0, 1, 2 };
-            var result = TipDistance.Compute(positions, triangles, Vector3.up * 2f);
+            var result = TipDistance.Compute(positions, triangles, TipReference.FromTop(Vector3.up * 2f));
 
             Assert.That(TipMap.TrySampleTriangle(result, triangles, 1, Vector3.one / 3f, out _, out _), Is.False);
             Assert.That(TipMap.TrySampleTriangle(result, triangles, -1, Vector3.one / 3f, out _, out _), Is.False);

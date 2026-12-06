@@ -585,6 +585,21 @@ msgstr "画像"
 msgid "Scene:Box:TopTooltip"
 msgstr "押すとてっぺんの点をSceneに出して動かせるようにします。押していないときは隠します。"
 
+msgid "Scene:Box:GradientDirection"
+msgstr "毛先の向き"
+
+msgid "Scene:Box:DirectionTooltip"
+msgstr "押すと毛先の向きの矢印をSceneに出して動かせるようにします。押していないときは隠します。"
+
+msgid "Scene:Color:GradientTipMode"
+msgstr "毛先の決め方"
+
+msgid "Scene:Color:GradientTipMode:Top"
+msgstr "てっぺん"
+
+msgid "Scene:Color:GradientTipMode:Direction"
+msgstr "向き"
+
 msgid "Scene:Box:Tooltip"
 msgstr "押した箱をSceneに出して動かせるようにします。押していない箱は隠します。"
 
@@ -763,10 +778,13 @@ msgid "Help:GradientInsideOnly"
 msgstr "オンにすると、箱の上端より上と下端より下は色変えせず元の色のままになり、箱の高さの範囲だけがグラデーションになります。横方向は箱で切りません。オフでは上下の外側も端の色で続きます。"
 
 msgid "Help:GradientShape"
-msgstr "箱は、Sceneの箱の下から上へ色1→色2になります。毛先グラデは、房（つながった面のまとまり）ごとに、てっぺんから一番遠い所を毛先として、毛先が色1、毛先から指定の長さだけ離れた所が色2になります。てっぺんはSceneの点で動かせます。"
+msgstr "箱は、Sceneの箱の下から上へ色1→色2になります。毛先グラデは、房（つながった面のまとまり）ごとに、てっぺんから一番遠い所と、途中から分かれた束の先を毛先として、毛先が色1、毛先から指定の長さだけ離れた所が色2になります。てっぺんはSceneの点で動かせます。"
 
 msgid "Help:GradientTipLength"
 msgstr "毛先から色2になるまでの長さです。cmは面に沿った距離、%は房ごとの長さに対する割合です（短い房も長い房も同じ比率になります）。残りを元の色のままにしたいときは、色2の不透明度を0にしてください（毛先から元の色へなめらかに戻ります）。"
+
+msgid "Help:GradientTipMode"
+msgstr "房のどこを毛先にするかの決め方です。「てっぺん」は、Sceneの点から一番遠い所を毛先にします。頭から広がる髪全体に向いています。「向き」は、Sceneの矢印の向きへ一番進んだ所を毛先にします。耳やしっぽのように、毛先が下にないパーツに向いています。Sceneの輪を回すか、矢印の先をドラッグすると向きが変わります。"
 
 msgid "Help:Padding"
 msgstr "パーツのまわりの、UVで使われていない部分まで色を広げる幅（ピクセル）です。つなぎ目に元の色の線が見えるときは上げてください。マイナスにすると逆に選んだ範囲の縁を削ります。"

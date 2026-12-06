@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Nekoare.ClickRecolor.Editor.Pipeline;
 using Nekoare.ClickRecolor.Editor.SceneTool;
 using UnityEditor;
 using UnityEngine;
@@ -178,6 +179,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 edit.decalBoxSize = entry.decalBoxSize;
                 HairSpace.FromBasis(m, ref edit.decalBoxPosition, ref edit.decalBoxRotation, ref edit.decalBoxSize);
                 edit.gradientTipTop = HairSpace.PointFromBasis(m, entry.gradientTipTop);
+                edit.gradientTipRotation = TipReference.RotationToward(HairSpace.DirectionFromBasis(m, entry.gradientTipDirection));
                 float scale = HairSpace.ScaleOf(m);
                 if (scale > 1e-6f) edit.gradientTipLength = Mathf.Clamp(entry.gradientTipLength / scale, 0.005f, 0.5f);
 

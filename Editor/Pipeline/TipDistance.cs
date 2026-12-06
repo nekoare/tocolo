@@ -4,9 +4,60 @@ using UnityEngine;
 namespace Nekoare.ClickRecolor.Editor.Pipeline
 {
     /// <summary>
+    /// 房のどこを毛先とするかの基準: てっぺん（点）から一番遠い所か、向きへ一番進んだ所。座標系は TipDistance.Compute の positions と同じ
+    /// </summary>
+    internal readonly struct TipReference : System.IEquatable<TipReference>
+    {
+        private readonly bool _byDirection;
+
+        /// <summary>てっぺんの位置、または長さ 1 の向き</summary>
+        private readonly Vector3 _value;
+
+        private TipReference(bool byDirection, Vector3 value)
+        {
+            _byDirection = byDirection;
+            _value = value;
+        }
+
+        internal static TipReference FromTop(Vector3 top) => new TipReference(false, top);
+
+        internal static TipReference Toward(Vector3 direction) => new TipReference(true, UnitDirection(direction));
+
+        /// <summary>長さ 1 にした向き。長さ 0 の向きは真下として扱う（向きが決まらないと房の全部の頂点が毛先になる）</summary>
+        internal static Vector3 UnitDirection(Vector3 direction)
+        {
+            var unit = direction.normalized;
+            return unit.sqrMagnitude > 0.5f ? unit : Vector3.down;
+        }
+
+        internal static TipReference Of(RecolorEdit edit) =>
+            edit.gradientTipMode == GradientTipMode.Direction ? Toward(DirectionOf(edit.gradientTipRotation)) : FromTop(edit.gradientTipTop);
+
+        /// <summary>毛先の向きの回転（RecolorEdit.gradientTipRotation）が指す向き。回転なしが真下。値が入っていない回転（全部 0）も真下になる</summary>
+        internal static Vector3 DirectionOf(Quaternion rotation) => Quaternion.Normalize(rotation) * Vector3.down;
+
+        /// <summary>direction を指す毛先の向きの回転（真下からの最短の回転）</summary>
+        internal static Quaternion RotationToward(Vector3 direction) => Quaternion.FromToRotation(Vector3.down, UnitDirection(direction));
+
+        /// <summary>毛先らしさ（m）。房の中でこれが一番大きい所が毛先。向きのときは負にもなる</summary>
+        internal float TipScore(Vector3 position) => _byDirection ? Vector3.Dot(position, _value) : Vector3.Distance(position, _value);
+
+        public bool Equals(TipReference other) => _byDirection == other._byDirection && _value == other._value;
+
+        public override bool Equals(object obj) => obj is TipReference other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked { return _value.GetHashCode() * 397 ^ (_byDirection ? 1 : 0); }
+        }
+    }
+
+    /// <summary>
     /// グラデーション「毛先から」の頂点ごとの値: 毛先からの距離（面に沿った最短距離、m）と、その頂点が属する房の長さ（m）。
     /// 房 = 三角形でつながった頂点のまとまり（同じ位置の頂点は 1 つとみなす）。
-    /// 毛先 = 房の中で「てっぺん」から一番遠い頂点と、それより TipBand 以内しか近くない頂点。房の長さ = 房の中の毛先からの距離の最大
+    /// 毛先 = 房の中で毛先らしさ（TipReference.TipScore）が一番大きい頂点と、それより TipBand 以内しか小さくない頂点。
+    /// それに加えて、房の途中から分かれた束の先（BranchTips）。房に 1 か所だけだと、長い束とつながった短い束の先に色が入らない。
+    /// 房の長さ = 房の中の毛先からの距離の最大。束ごとの長さにしないのは、束の境目で長さが変わると % 指定の色に段が出るため
     /// </summary>
     internal static class TipDistance
     {
@@ -14,6 +65,12 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// 毛先とみなす幅（m）。毛先の縁は幅のある辺なので、一番遠い 1 点だけから測ると縁の反対側が「毛先から幅ぶん離れた所」になる
         /// </summary>
         internal const float TipBand = 0.005f;
+
+        /// <summary>
+        /// 房の途中から分かれた束の先を毛先とみなすのに要る、分かれ目からの深さ（m）。
+        /// 浅くすると髪のうねりや裾の小さなぎざぎざまで毛先になり、途中に毛先の色の点が出る。深くすると短い束の先が毛先にならない
+        /// </summary>
+        internal const float BranchDepth = 0.02f;
 
         /// <summary>同じ位置とみなす格子の細かさ（1/m）。UV の継ぎ目や法線の分かれ目で分かれた頂点をつなぐ</summary>
         private const float WeldScale = 1e5f;
@@ -33,8 +90,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             }
         }
 
-        /// <summary>positions（任意の座標系）と triangles（3 つずつの頂点番号）から、top を「てっぺん」として頂点ごとの値を求める</summary>
-        internal static Result Compute(IReadOnlyList<Vector3> positions, IReadOnlyList<int> triangles, Vector3 top)
+        /// <summary>positions（任意の座標系）と triangles（3 つずつの頂点番号）から、reference を毛先の基準として頂点ごとの値を求める</summary>
+        internal static Result Compute(IReadOnlyList<Vector3> positions, IReadOnlyList<int> triangles, TipReference reference)
         {
             int n = positions.Count;
             var distance = new float[n];
@@ -48,19 +105,24 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             var welded = new List<int>(graph.Count);
             foreach (var v in graph.Keys) welded.Add(v);
 
-            // 房ごとのてっぺんから一番遠い距離
+            var score = new float[n];
+            foreach (var v in welded) score[v] = reference.TipScore(positions[v]);
+
+            // 房ごとの毛先らしさの最大。向きのときは負にもなるので 0 から始めない
             var farthest = new float[islandCount];
+            for (int i = 0; i < islandCount; i++) farthest[i] = float.NegativeInfinity;
             foreach (var v in welded)
             {
-                float r = Vector3.Distance(positions[v], top);
-                if (r > farthest[island[v]]) farthest[island[v]] = r;
+                if (score[v] > farthest[island[v]]) farthest[island[v]] = score[v];
             }
+            var branchTips = BranchTips(graph, welded, score);
 
             var dist = new Dictionary<int, float>(welded.Count);
             var heap = new MinHeap();
             foreach (var v in welded)
             {
-                bool tip = Vector3.Distance(positions[v], top) >= farthest[island[v]] - TipBand;
+                // 房で一番先の高さにある頂点は、つながっていなくても毛先にする（ぎざぎざの裾は、浅い谷で分かれた歯の先がどれも毛先）
+                bool tip = score[v] >= farthest[island[v]] - TipBand || branchTips.Contains(v);
                 dist[v] = tip ? 0f : float.PositiveInfinity;
                 if (tip) heap.Push(0f, v);
             }
@@ -94,6 +156,74 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 length[i] = islandLength[island[v]];
             }
             return new Result(distance, length);
+        }
+
+        /// <summary>
+        /// 房の途中から分かれた束の先の頂点（房で一番先の所は含まない。そちらは呼び出し側が高さで拾う）。
+        /// 束の先 = まわりのどこよりも毛先らしさが大きい所で、そこから BranchDepth 以上戻らないと、もっと先のある所へ行けないもの。
+        /// 毛先らしさの大きい頂点から順につないでいき、2 つのまとまりが初めてつながる頂点を「分かれ目」として、
+        /// 低いほうのまとまりの一番先と分かれ目の差が BranchDepth 以上なら束の先とする。
+        /// 束の先と、そこから TipBand 以内の高さでつながった頂点を返す
+        /// </summary>
+        private static HashSet<int> BranchTips(Dictionary<int, List<Edge>> graph, List<int> welded, float[] score)
+        {
+            var order = new List<int>(welded);
+            order.Sort((a, b) => score[b].CompareTo(score[a]));
+
+            // parent[v] < 0 はまだつないでいない頂点。peak[根] はそのまとまりで一番先の頂点
+            var parent = new int[score.Length];
+            var peak = new int[score.Length];
+            for (int i = 0; i < parent.Length; i++) parent[i] = -1;
+
+            var branchPeaks = new List<int>();
+            foreach (int v in order)
+            {
+                parent[v] = v;
+                peak[v] = v;
+                foreach (var edge in graph[v])
+                {
+                    if (parent[edge.to] < 0) continue;
+                    int a = Find(parent, v), b = Find(parent, edge.to);
+                    if (a == b) continue;
+                    int higher = score[peak[a]] >= score[peak[b]] ? peak[a] : peak[b];
+                    int lower = higher == peak[a] ? peak[b] : peak[a];
+                    if (score[lower] - score[v] >= BranchDepth) branchPeaks.Add(lower);
+                    parent[b] = a;
+                    peak[a] = higher;
+                }
+            }
+
+            var tips = new HashSet<int>();
+            var stack = new Stack<int>();
+            foreach (int p in branchPeaks)
+            {
+                if (!tips.Add(p)) continue;
+                float floor = score[p] - TipBand;
+                stack.Push(p);
+                while (stack.Count > 0)
+                {
+                    int v = stack.Pop();
+                    foreach (var edge in graph[v])
+                    {
+                        if (score[edge.to] < floor || !tips.Add(edge.to)) continue;
+                        stack.Push(edge.to);
+                    }
+                }
+            }
+            return tips;
+        }
+
+        private static int Find(int[] parent, int v)
+        {
+            int root = v;
+            while (parent[root] != root) root = parent[root];
+            while (parent[v] != root)
+            {
+                int next = parent[v];
+                parent[v] = root;
+                v = next;
+            }
+            return root;
         }
 
         /// <summary>頂点ごとの代表の頂点番号（同じ位置の頂点のうち最初のもの）</summary>

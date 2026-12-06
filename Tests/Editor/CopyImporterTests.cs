@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using Nekoare.ClickRecolor.Editor.Copy;
+using Nekoare.ClickRecolor.Editor.Pipeline;
 using Nekoare.ClickRecolor.Editor.SceneTool;
 using NUnit.Framework;
 using UnityEditor;
@@ -307,6 +308,49 @@ namespace Nekoare.ClickRecolor.Tests
 
             var moved = b.GetComponent<ClickRecolor>().edits.Single();
             Assert.That(Vector3.Distance(moved.gradientBoxPosition, new Vector3(0, 1.5f, 0)), Is.LessThan(1e-4f));
+        }
+
+        [Test]
+        public void 移す先で髪が回っていれば毛先の向きも付いてくる()
+        {
+            var hairMesh = _kit.MakeMesh("Hair");
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var gray = _kit.MakeTextureAsset(Color.gray);
+            var (a, hairA, _) = MakeAvatar("A", hairMesh, _kit.MakeMesh("Body"), tex, gray);
+            var (b, hairB, _) = MakeAvatar("B", hairMesh, _kit.MakeMesh("Body2"), tex, gray);
+            // 移す先の髪は Z 軸まわりに 90 度回っている（髪から見た真下が、アバターから見ると +X になる）
+            hairB.transform.localRotation = Quaternion.Euler(0, 0, 90);
+            var source = a.AddComponent<ClickRecolor>();
+            var edit = source.AddEdit(CopyTestKit.MakeEdit(hairA, tex));
+            edit.gradientEnabled = true;
+            edit.gradientShape = GradientShape.Tips;
+            edit.gradientTipMode = GradientTipMode.Direction;
+            edit.gradientTipRotation = Quaternion.identity;
+
+            CopyImporter.Apply(b, Export(source), ImportMode.Add);
+
+            var moved = b.GetComponent<ClickRecolor>().edits.Single();
+            Assert.That(moved.gradientTipMode, Is.EqualTo(GradientTipMode.Direction));
+            Assert.That(Vector3.Distance(TipReference.DirectionOf(moved.gradientTipRotation), Vector3.right), Is.LessThan(1e-4f));
+        }
+
+        [Test]
+        public void 毛先の向きが入っていないファイルを読み込むと向きは真下のまま()
+        {
+            var hairMesh = _kit.MakeMesh("Hair");
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var gray = _kit.MakeTextureAsset(Color.gray);
+            var (a, hairA, _) = MakeAvatar("A", hairMesh, _kit.MakeMesh("Body"), tex, gray);
+            var (b, _, _) = MakeAvatar("B", hairMesh, _kit.MakeMesh("Body2"), tex, gray);
+            var source = a.AddComponent<ClickRecolor>();
+            source.AddEdit(CopyTestKit.MakeEdit(hairA, tex));
+            var file = Export(source);
+            file.edits[0].gradientTipDirection = Vector3.zero;
+
+            CopyImporter.Apply(b, file, ImportMode.Add);
+
+            var moved = b.GetComponent<ClickRecolor>().edits.Single();
+            Assert.That(Vector3.Distance(TipReference.DirectionOf(moved.gradientTipRotation), Vector3.down), Is.LessThan(1e-4f));
         }
 
         [Test]

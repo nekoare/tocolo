@@ -154,6 +154,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                     h = h * 31 + edit.gradientTipLength.GetHashCode();
                     h = h * 31 + edit.gradientTipRatio.GetHashCode();
                     h = h * 31 + edit.gradientTipTop.GetHashCode();
+                    h = h * 31 + (int)edit.gradientTipMode;
+                    h = h * 31 + edit.gradientTipRotation.GetHashCode();
                     if (edit.gradientMidStops != null)
                     {
                         h = h * 31 + edit.gradientMidStops.Count;

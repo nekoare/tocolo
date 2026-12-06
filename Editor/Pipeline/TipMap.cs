@@ -13,7 +13,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
     /// 各画素に「毛先からの面に沿った距離（R）」と「房の長さ（G）」（m、対象ルートのローカルの長さ）を書いた ARGBFloat の RT（A = 1 が描いた印）。
     /// 頂点ごとの値は TipDistance で求める（Renderer ごと。そのテクスチャを使うサブメッシュの三角形だけで房を分ける）。
     /// 描いた後は位置マップと同じ膨張（PositionMap.Fill）で、はみ出し幅の画素も埋める。
-    /// 鍵は位置マップの中身を決める値（PositionMap.ContextHash）・大きさ・膨張回数・てっぺんで、Capacity 枚まで LRU で持つ。
+    /// 鍵は位置マップの中身を決める値（PositionMap.ContextHash）・大きさ・膨張回数・毛先の基準（てっぺんか向き）で、Capacity 枚まで LRU で持つ。
     /// ヒエラルキーの変更・Undo/Redo と RecolorPreview.ClearCaches で全部捨てる
     /// </summary>
     internal static class TipMap
@@ -33,21 +33,21 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             private readonly int _width;
             private readonly int _height;
             private readonly int _fillIterations;
-            private readonly Vector3 _top;
+            private readonly TipReference _reference;
 
-            public Key(int rootId, int contextHash, int width, int height, int fillIterations, Vector3 top)
+            public Key(int rootId, int contextHash, int width, int height, int fillIterations, TipReference reference)
             {
                 _rootId = rootId;
                 _contextHash = contextHash;
                 _width = width;
                 _height = height;
                 _fillIterations = fillIterations;
-                _top = top;
+                _reference = reference;
             }
 
             public bool Equals(Key other) =>
                 _rootId == other._rootId && _contextHash == other._contextHash && _width == other._width && _height == other._height
-                && _fillIterations == other._fillIterations && _top == other._top;
+                && _fillIterations == other._fillIterations && _reference.Equals(other._reference);
 
             public override bool Equals(object obj) => obj is Key other && Equals(other);
 
@@ -55,7 +55,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             {
                 unchecked
                 {
-                    return ((((_rootId * 397 ^ _contextHash) * 397 ^ _width) * 397 ^ _height) * 397 ^ _fillIterations) * 397 ^ _top.GetHashCode();
+                    return ((((_rootId * 397 ^ _contextHash) * 397 ^ _width) * 397 ^ _height) * 397 ^ _fillIterations) * 397 ^ _reference.GetHashCode();
                 }
             }
         }
@@ -81,12 +81,12 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         }
 
         /// <summary>
-        /// texture をメインに持つ renderers のスロットの毛先マップ（width×height）を返す（無ければ作る）。top はてっぺん（対象ルートのローカル）。
+        /// texture をメインに持つ renderers のスロットの毛先マップ（width×height）を返す（無ければ作る）。reference は毛先の基準（対象ルートのローカル）。
         /// 返す RT はキャッシュ所有なので呼び出し側で解放しないこと（次に別の鍵で Capacity を超えると破棄されるので、受け取ったらすぐ使う）。
         /// 描くスロットが無い・描けない環境なら null
         /// </summary>
         internal static RenderTexture GetOrBuild(
-            Transform root, IReadOnlyList<Renderer> renderers, Texture2D texture, int width, int height, int fillIterations, Vector3 top,
+            Transform root, IReadOnlyList<Renderer> renderers, Texture2D texture, int width, int height, int fillIterations, TipReference reference,
             TriangleFilter filter = null)
         {
             if (root == null || renderers == null || texture == null || width <= 0 || height <= 0) return null;
@@ -96,7 +96,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
 
             int contextHash;
             unchecked { contextHash = PositionMap.ContextHash(root, renderers, texture) * 31 + (filter?.Hash ?? 0); }
-            var key = new Key(root.GetInstanceID(), contextHash, width, height, fillIterations, top);
+            var key = new Key(root.GetInstanceID(), contextHash, width, height, fillIterations, reference);
             for (int i = 0; i < s_entries.Count; i++)
             {
                 var entry = s_entries[i];
@@ -112,7 +112,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 break;
             }
 
-            var rt = Build(root, slots, width, height, top, filter);
+            var rt = Build(root, slots, width, height, reference, filter);
             if (rt == null) return null;
             rt = PositionMap.Fill(rt, fillIterations);
             s_entries.Add(new Entry { key = key, texture = rt });
@@ -133,7 +133,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
 
         /// <summary>slots を毛先マップに描いた新しい RT を返す（呼び出し側の所有。PositionMap.Destroy で破棄）。描けない環境なら null</summary>
         internal static RenderTexture Build(
-            Transform root, IReadOnlyList<PositionMap.Slot> slots, int width, int height, Vector3 top, TriangleFilter filter = null)
+            Transform root, IReadOnlyList<PositionMap.Slot> slots, int width, int height, TipReference reference, TriangleFilter filter = null)
         {
             if (root == null || slots == null || width <= 0 || height <= 0) return null;
             if (!SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBFloat)) return null;
@@ -173,7 +173,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 {
                     foreach (var group in GroupByRenderer(slots))
                     {
-                        DrawRenderer(material, root, group, top, filter);
+                        DrawRenderer(material, root, group, reference, filter);
                     }
                 }
                 finally
@@ -217,11 +217,11 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// 1 つの Renderer のスロットを描く。今のポーズのメッシュ（位置マップと同じ取り方）で頂点ごとの値を求め、
         /// メッシュの複製の TEXCOORD3 に入れて描く（共有メッシュは書き換えない）
         /// </summary>
-        private static void DrawRenderer(Material material, Transform root, List<PositionMap.Slot> slots, Vector3 top, TriangleFilter filter)
+        private static void DrawRenderer(Material material, Transform root, List<PositionMap.Slot> slots, TipReference reference, TriangleFilter filter)
         {
             var submeshes = new List<int>();
             foreach (var slot in slots) submeshes.Add(slot.submesh);
-            if (!TryComputeVertexTips(root, slots[0].renderer, submeshes, top, out var mesh, out var localToWorld, out bool ownsMesh, out var result))
+            if (!TryComputeVertexTips(root, slots[0].renderer, submeshes, reference, out var mesh, out var localToWorld, out bool ownsMesh, out var result))
             {
                 return;
             }
@@ -278,7 +278,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// renderer の今のポーズのメッシュ（位置マップと同じ取り方）で、submeshes の三角形を房に分けた頂点ごとの毛先からの距離と房の長さを求める。
         /// mesh は ownsMesh なら呼び出し側で破棄する。読み取り不可・頂点無しなら false（mesh は破棄済み）
         /// </summary>
-        internal static bool TryComputeVertexTips(Transform root, Renderer renderer, IReadOnlyList<int> submeshes, Vector3 top,
+        internal static bool TryComputeVertexTips(Transform root, Renderer renderer, IReadOnlyList<int> submeshes, TipReference reference,
             out Mesh mesh, out Matrix4x4 localToWorld, out bool ownsMesh, out TipDistance.Result result)
         {
             result = default;
@@ -304,7 +304,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 if (submesh < 0 || submesh >= mesh.subMeshCount || !seen.Add(submesh)) continue;
                 triangles.AddRange(mesh.GetTriangles(submesh));
             }
-            result = TipDistance.Compute(positions, triangles, top);
+            result = TipDistance.Compute(positions, triangles, reference);
             return true;
         }
     }

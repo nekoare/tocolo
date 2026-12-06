@@ -585,6 +585,21 @@ msgstr "Image"
 msgid "Scene:Box:TopTooltip"
 msgstr "When pressed, the top point is shown in the Scene so you can move it. Hidden when not pressed."
 
+msgid "Scene:Box:GradientDirection"
+msgstr "Tip direction"
+
+msgid "Scene:Box:DirectionTooltip"
+msgstr "When pressed, the tip direction arrow is shown in the Scene so you can move it. Hidden when not pressed."
+
+msgid "Scene:Color:GradientTipMode"
+msgstr "Find tips by"
+
+msgid "Scene:Color:GradientTipMode:Top"
+msgstr "Top"
+
+msgid "Scene:Color:GradientTipMode:Direction"
+msgstr "Direction"
+
 msgid "Scene:Box:Tooltip"
 msgstr "Shows the pressed boxes in the Scene so you can move them. Boxes that aren't pressed are hidden."
 
@@ -763,10 +778,13 @@ msgid "Help:GradientInsideOnly"
 msgstr "When on, everything above the top and below the bottom of the box is left as the original color, and only the box height becomes a gradient. Sideways the box does not cut anything. When off, the colors continue beyond both ends."
 
 msgid "Help:GradientShape"
-msgstr "Box: the colors go from color 1 at the bottom of the box to color 2 at the top. Tip gradient: in each strand (a connected piece of the mesh), the point farthest from the top point is the tip; the tip gets color 1, and the color reaches color 2 at the set length from the tip. Move the top point in the Scene."
+msgstr "Box: the colors go from color 1 at the bottom of the box to color 2 at the top. Tip gradient: in each strand (a connected piece of the mesh), the point farthest from the top point is the tip, and so is the end of each lock that branches off partway; the tips get color 1, and the color reaches color 2 at the set length from the tip. Move the top point in the Scene."
 
 msgid "Help:GradientTipLength"
 msgstr "How far from the tip the color reaches color 2. cm is the distance along the surface; % is a fraction of each strand's length (short and long strands get the same proportion). To keep the rest of the hair in its original color, set the opacity of color 2 to 0 (the tip color fades smoothly back to the original)."
+
+msgid "Help:GradientTipMode"
+msgstr "How the tip of each strand is found. Top: the point farthest from the top point in the Scene is the tip. Good for a whole head of hair spreading out from the head. Direction: the point that goes farthest along the arrow in the Scene is the tip. Good for parts whose tips don't point down, such as ears and tails. Turn the rings in the Scene or drag the arrowhead to change the direction."
 
 msgid "Help:Padding"
 msgstr "How far (in pixels) the color spreads into unused texture space around the part. Raise it if a line of the original color shows along seams. Negative values shrink the selection edge instead."

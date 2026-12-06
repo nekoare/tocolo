@@ -33,6 +33,10 @@ namespace Nekoare.ClickRecolor.Editor.Copy
         internal static Vector3 PointToBasis(Matrix4x4 rootToBasis, Vector3 point) => rootToBasis.MultiplyPoint3x4(point);
         internal static Vector3 PointFromBasis(Matrix4x4 rootToBasis, Vector3 point) => rootToBasis.inverse.MultiplyPoint3x4(point);
 
+        /// <summary>向き（長さは見ない）を直す。髪の拡大で長さが変わるので、長さ 1 にして返す</summary>
+        internal static Vector3 DirectionToBasis(Matrix4x4 rootToBasis, Vector3 direction) => rootToBasis.MultiplyVector(direction).normalized;
+        internal static Vector3 DirectionFromBasis(Matrix4x4 rootToBasis, Vector3 direction) => rootToBasis.inverse.MultiplyVector(direction).normalized;
+
         /// <summary>
         /// 行列の一様な倍率（各軸の長さの平均）。箱は回転した軸ごとの不均一な拡大を表せないので、
         /// 髪の拡大は一様とみなす（アバターの髪で軸ごとに違う拡大はまず無い）

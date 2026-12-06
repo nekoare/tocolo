@@ -213,7 +213,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 GradientBox.SetShape(component, edit, shape == 1 ? GradientShape.Tips : GradientShape.Box);
                 SceneView.RepaintAll();
             }
-            if (tips) DrawTipLength(component, edit);
+            if (tips)
+            {
+                DrawTipLength(component, edit);
+                DrawTipMode(component, edit);
+            }
 
             // 箱の中だけグラデーションにするか（外側は元の色のまま）。毛先からでは効かないので出さない（値は残し、箱に戻すと効く）
             if (!tips)
@@ -298,6 +302,24 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 e.gradientTipRatio = tipRatio;
             });
             EditorUtility.SetDirty(component);
+        }
+
+        /// <summary>毛先の決め方［てっぺん｜向き］。連結なら連結の全編集に効かせる</summary>
+        private static void DrawTipMode(ClickRecolor component, RecolorEdit edit)
+        {
+            int current = edit.gradientTipMode == GradientTipMode.Direction ? 1 : 0;
+            int chosen = WithHelp("Help:GradientTipMode", () =>
+            {
+                GUILayout.Label(Locales.Tr("Scene:Color:GradientTipMode"), GUILayout.ExpandWidth(false));
+                return GUILayout.Toolbar(current, new[]
+                {
+                    Locales.Tr("Scene:Color:GradientTipMode:Top"),
+                    Locales.Tr("Scene:Color:GradientTipMode:Direction"),
+                });
+            });
+            if (chosen == current) return;
+            GradientBox.SetTipMode(component, edit, chosen == 1 ? GradientTipMode.Direction : GradientTipMode.Top);
+            SceneView.RepaintAll();
         }
     }
 }

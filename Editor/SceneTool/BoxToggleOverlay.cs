@@ -142,11 +142,13 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 bool newSelection = ToolSession.HasSelectionBox(edit)
                     ? DrawBoxButton(selection, Locales.Tr("Scene:Panel:Mode:Box"), RecolorSceneTool.SelectionBoxColor)
                     : selection;
-                // 毛先グラデには箱が無く、てっぺんの点を出し入れするので、そのときは名前と説明を点のものにする
+                // 毛先グラデには箱が無く、てっぺんの点か毛先の向きの矢印を出し入れするので、そのときは名前と説明をそれぞれのものにする
                 bool tips = edit.gradientShape == GradientShape.Tips;
+                bool direction = tips && edit.gradientTipMode == GradientTipMode.Direction;
+                string gradientName = direction ? "Scene:Box:GradientDirection" : tips ? "Scene:Box:GradientTop" : "Scene:Box:Gradient";
+                string gradientTooltip = direction ? "Scene:Box:DirectionTooltip" : tips ? "Scene:Box:TopTooltip" : "Scene:Box:Tooltip";
                 bool newGradient = edit.gradientEnabled
-                    ? DrawBoxButton(gradient, Locales.Tr(tips ? "Scene:Box:GradientTop" : "Scene:Box:Gradient"), RecolorSceneTool.SelectionBoxHandleColor,
-                        tips ? "Scene:Box:TopTooltip" : "Scene:Box:Tooltip")
+                    ? DrawBoxButton(gradient, Locales.Tr(gradientName), RecolorSceneTool.SelectionBoxHandleColor, gradientTooltip)
                     : gradient;
                 bool newDecal = edit.decalEnabled
                     ? DrawBoxButton(decal, Locales.Tr("Scene:Box:Decal"), RecolorSceneTool.DecalBoxColor)

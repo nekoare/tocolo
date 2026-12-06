@@ -275,7 +275,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         /// <summary>
         /// パネルの［リセット］: 初めて ON にしたときと同じ初期値（色 2・箱）に戻す（Undo 記録つき。連結なら連結の全編集）。
-        /// てっぺんも選択範囲から決め直す（混ぜ方と毛先からの長さはそのまま）
+        /// てっぺんも選択範囲から決め直し、毛先の向きは真下に戻す（混ぜ方・毛先の決め方・毛先からの長さはそのまま）
         /// </summary>
         internal static void ResetSettings(ClickRecolor component, RecolorEdit edit)
         {
@@ -290,6 +290,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 Initialize(e, box);
                 e.gradientTipTop = top;
                 e.gradientTipTopInitialized = true;
+                e.gradientTipRotation = Quaternion.identity;
             });
             EditorUtility.SetDirty(component);
         }
@@ -311,6 +312,15 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 e.gradientTipTop = top;
                 e.gradientTipTopInitialized = true;
             });
+            EditorUtility.SetDirty(component);
+        }
+
+        /// <summary>毛先の決め方（てっぺん／向き）を切り替える（Undo 記録つき。連結なら連結の全編集）。てっぺんの位置と向きは、どちらも残す</summary>
+        internal static void SetTipMode(ClickRecolor component, RecolorEdit edit, GradientTipMode mode)
+        {
+            if (component == null || edit == null || edit.gradientTipMode == mode) return;
+            Undo.RecordObject(component, "Tocolo: 毛先の決め方を切り替え");
+            EditGroups.ForEachInGroup(component, edit, e => e.gradientTipMode = mode);
             EditorUtility.SetDirty(component);
         }
 

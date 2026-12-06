@@ -119,7 +119,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             var member = EditGroups.Members(component, edit).Find(m => m != null && m.sourceTexture == texture);
             if (member == null) return;
 
-            var sample = TipSampleFor(root.transform, hit.renderer, texture, member.gradientTipTop);
+            var sample = TipSampleFor(root.transform, hit.renderer, texture, TipReference.Of(member));
             if (sample == null || hit.subMeshIndex < 0 || hit.subMeshIndex >= sample.triangles.Length) return;
             if (!TipMap.TrySampleTriangle(sample.result, sample.triangles[hit.subMeshIndex], hit.triangleIndex, hit.barycentric,
                     out float distance, out float length))
@@ -130,14 +130,14 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>renderer のうち texture を使うサブメッシュで房を分けた頂点ごとの値（押している間はキャッシュ）。求められなければ null</summary>
-        private TipSample TipSampleFor(Transform root, Renderer renderer, Texture2D texture, Vector3 top)
+        private TipSample TipSampleFor(Transform root, Renderer renderer, Texture2D texture, TipReference reference)
         {
             if (_tipSamples.TryGetValue((renderer, texture), out var cached)) return cached;
             TipSample sample = null;
             var submeshes = new List<int>();
             foreach (var slot in PositionMap.CollectSlots(new[] { renderer }, texture)) submeshes.Add(slot.submesh);
             if (submeshes.Count > 0
-                && TipMap.TryComputeVertexTips(root, renderer, submeshes, top, out var mesh, out _, out bool ownsMesh, out var result))
+                && TipMap.TryComputeVertexTips(root, renderer, submeshes, reference, out var mesh, out _, out bool ownsMesh, out var result))
             {
                 var triangles = new int[mesh.subMeshCount][];
                 foreach (int submesh in submeshes)

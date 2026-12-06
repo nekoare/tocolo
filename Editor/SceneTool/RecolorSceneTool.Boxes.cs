@@ -76,6 +76,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// </summary>
         private static void DrawGradientTop(ClickRecolor component, RecolorEdit edit)
         {
+            if (edit.gradientTipMode == GradientTipMode.Direction)
+            {
+                DrawGradientTipDirection(component, edit);
+                return;
+            }
             using (new Handles.DrawingScope(component.transform.localToWorldMatrix))
             {
                 Vector3 top = edit.gradientTipTop;
@@ -97,6 +102,63 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                         Handles.SphereHandleCap(0, top, Quaternion.identity, size, EventType.Repaint);
                     }
                     DrawFaceLabel(top, edit.gradientColor, Locales.Tr("Scene:Box:GradientTop"));
+                }
+            }
+        }
+
+        /// <summary>
+        /// 矢印の長さと先の円錐の大きさ（ハンドルの大きさに対する割合。画面上でほぼ同じ大きさに見える）。
+        /// 回転ギズモの輪の半径が 1 なので、矢印はそれより長くして、先の円錐が輪や輪の内側の球と重ならないようにする（重なると円錐を掴めない）
+        /// </summary>
+        private const float TipArrowLength = 1.35f, TipArrowHeadSize = 0.2f;
+
+        /// <summary>
+        /// 毛先からのグラデーションの「毛先の向き」（対象ルートのローカル）: 矢印と回転のギズモを出す。向きは輪を回すか、先の円錐をドラッグして変える。
+        /// 根元が色 2・先が色 1（毛先の色）。ドラッグは箱と同じく Undo 1 回にまとめ、連結なら連結の全編集に同じ向きを入れる
+        /// </summary>
+        private static void DrawGradientTipDirection(ClickRecolor component, RecolorEdit edit)
+        {
+            using (new Handles.DrawingScope(component.transform.localToWorldMatrix))
+            {
+                // 毛先は向きだけで決まり、矢印の位置は結果に関わらない。根元はてっぺんの位置を借りる
+                // （選択範囲の近くに置いてあり、矢印のためだけの位置を別に持たずに済む）
+                Vector3 origin = edit.gradientTipTop;
+                Quaternion rotation = Quaternion.Normalize(edit.gradientTipRotation);
+                Vector3 direction = TipReference.DirectionOf(rotation);
+                float handleSize = HandleUtility.GetHandleSize(origin);
+                Vector3 head = origin + direction * (handleSize * TipArrowLength);
+                var headRotation = Quaternion.LookRotation(direction);
+
+                EditorGUI.BeginChangeCheck();
+                Quaternion rotated = Handles.RotationHandle(rotation, origin);
+                Vector3 dragged;
+                using (new Handles.DrawingScope(edit.targetColor))
+                {
+                    // FreeMoveHandle が渡す回転はカメラ向きなので使わず、円錐を矢印の向きへ向ける
+                    dragged = Handles.FreeMoveHandle(head, handleSize * TipArrowHeadSize, Vector3.zero,
+                        (id, position, _, size, type) => Handles.ConeHandleCap(id, position, headRotation, size, type));
+                }
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Quaternion next = rotated;
+                    Vector3 toHead = dragged - origin;
+                    // 円錐を動かしたときは、今の向きから新しい向きへの最短の回転を足す（輪の姿勢を飛ばさない）。
+                    // 根元に重なるほど近づけたときは向きが決まらないので、前の向きのままにする
+                    if (dragged != head) next = toHead.sqrMagnitude > 1e-8f ? Quaternion.FromToRotation(direction, toHead) * rotation : rotation;
+                    if (GUIUtility.hotControl != 0 && !s_boxDrag.IsActive) s_boxDrag.Begin("Tocolo: 毛先の向きを変更");
+                    Undo.RecordObject(component, "Tocolo: 毛先の向きを変更");
+                    EditGroups.ForEachInGroup(component, edit, m => m.gradientTipRotation = next);
+                    EditorUtility.SetDirty(component);
+                }
+
+                if (Event.current.type == EventType.Repaint)
+                {
+                    using (new Handles.DrawingScope(edit.gradientColor))
+                    {
+                        Handles.SphereHandleCap(0, origin, Quaternion.identity, handleSize * 0.08f, EventType.Repaint);
+                        Handles.DrawLine(origin, head, 2f);
+                    }
+                    DrawFaceLabel(head, edit.targetColor, Locales.Tr("Scene:Box:GradientDirection"));
                 }
             }
         }
