@@ -26,6 +26,9 @@ namespace Nekoare.ClickRecolor.Editor.Colors
         /// <summary>Editor/Shader/ColorSelect.compute（色モードの選択: 種色との Oklab 距離・二値化しながらの縮小）</summary>
         internal const string ColorSelectGuid = "0dfe400d19e0439788e526f6930130f3";
 
+        /// <summary>Editor/Shader/PresetLabel.compute（プリセットの編集の枠の地図: 種への振り分け・すき間への広げ・枠の取り出し）</summary>
+        internal const string PresetLabelGuid = "7b3e5c1a9d2f4e86a0c4b7d9e1f23a56";
+
         /// <summary>Editor/Shader/Highlight.compute（選択範囲のハイライト。プレビュー専用）</summary>
         internal const string HighlightGuid = "fe1c8fbd15fb463d873ec521d81aa203";
 

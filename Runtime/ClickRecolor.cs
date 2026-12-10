@@ -15,6 +15,7 @@ namespace Nekoare.ClickRecolor
 #endif
     {
         public List<RecolorEdit> edits = new List<RecolorEdit>();
+        [HideInInspector] public List<RecolorPresetEdit> presetEdits = new List<RecolorPresetEdit>();
         public WorkingResolution previewResolution = WorkingResolution.R2048;
         public bool previewEnabled = true;
         public bool applyOnBuild = true;

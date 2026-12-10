@@ -12,6 +12,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using Nekoare.ClickRecolor.Editor.Preset;
 
 namespace Nekoare.ClickRecolor.Editor.NDMF
 {
@@ -792,9 +793,9 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             {
                 if (component == null) continue;
                 context.Observe(component, ComputeEditsHash);
-                if (!component.previewEnabled || component.edits == null) continue;
+                if (!component.previewEnabled) continue;
 
-                foreach (var edit in component.edits)
+                foreach (var edit in PresetCarriers.EditsOf(component))
                 {
                     if (!IsTexturePreviewTarget(component, edit, highlight, out bool overlay)) continue;
                     if (!plans.TryGetValue(edit.sourceTexture, out var plan))
@@ -901,10 +902,10 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         }
 
         /// <summary>プレビューで扱う編集（ハイライト中の色未設定の編集を含む。重ね貼りの編集はハイライト中だけ）の対象テクスチャを textures に足す</summary>
-        private static void CollectTargetTextures(ClickRecolor component, HashSet<Texture2D> textures, in HighlightState highlight)
+        internal static void CollectTargetTextures(ClickRecolor component, HashSet<Texture2D> textures, in HighlightState highlight)
         {
-            if (!component.previewEnabled || component.edits == null) return;
-            foreach (var edit in component.edits)
+            if (!component.previewEnabled) return;
+            foreach (var edit in PresetCarriers.EditsOf(component))
             {
                 if (!IsTexturePreviewTarget(component, edit, highlight, out _)) continue;
                 textures.Add(edit.sourceTexture);
@@ -1163,6 +1164,14 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
                 {
                     h = h * 31 + component.bakeColorAdjustTextures.Count;
                     foreach (var texture in component.bakeColorAdjustTextures) h = h * 31 + (texture != null ? texture.GetInstanceID() : 0);
+                }
+                // プリセットの編集の見た目（枠の色・有効）は運び役に写るので、運び役の分もここで畳む。
+                // 運び役は呼ぶたびに値を付け直す物なので、オブジェクトの同一性には頼らず数・テクスチャ・EditHash.All で畳む
+                h = h * 31 + (component.presetEdits != null ? component.presetEdits.Count : 0);
+                foreach (var carrier in PresetCarriers.CarriersOf(component))
+                {
+                    h = EditHash.All(h, carrier);
+                    h = h * 31 + carrier.sourceTexture.GetInstanceID();
                 }
                 var edits = component.edits;
                 if (edits == null) return h;

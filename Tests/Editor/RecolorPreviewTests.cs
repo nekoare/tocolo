@@ -346,5 +346,88 @@ namespace Nekoare.ClickRecolor.Tests
             Assert.That(users[0].Item3, Is.EqualTo(Vector2.one));
             Assert.That(users[0].Item4, Is.EqualTo(new Vector2(0.5f, 0f)));
         }
+
+        // ── プリセットの編集 ──
+
+        private (ClickRecolor component, RecolorPresetEdit preset, Texture2D texture) MakePresetOnlyComponent()
+        {
+            var texture = Track(new Texture2D(4, 4));
+            var component = MakeComponent();
+            var preset = RecolorPresetEdit.CreateNew();
+            preset.textures.Add(texture);
+            preset.seeds.Add(new Vector3(0.5f, 0.1f, 0f));
+            preset.seedSlots.Add(0);
+            preset.slotColors.Add(Color.red);
+            component.presetEdits.Add(preset);
+            return (component, preset, texture);
+        }
+
+        [Test]
+        public void プリセットの編集だけのコンポーネントでも_対象テクスチャに入る()
+        {
+            var (component, _, texture) = MakePresetOnlyComponent();
+            var textures = new HashSet<Texture2D>();
+
+            RecolorPreview.CollectTargetTextures(component, textures, default);
+
+            Assert.That(textures, Is.EquivalentTo(new[] { texture }));
+        }
+
+        [Test]
+        public void 無効なプリセットの編集は対象テクスチャに入らない()
+        {
+            var (component, preset, _) = MakePresetOnlyComponent();
+            preset.enabled = false;
+            var textures = new HashSet<Texture2D>();
+
+            RecolorPreview.CollectTargetTextures(component, textures, default);
+
+            Assert.That(textures, Is.Empty);
+        }
+
+        [Test]
+        public void プリセットの編集の枠の色を変えるとハッシュが変わる()
+        {
+            var (component, preset, _) = MakePresetOnlyComponent();
+            int before = RecolorPreview.ComputeEditsHash(component);
+
+            preset.slotColors[0] = Color.blue;
+
+            Assert.That(RecolorPreview.ComputeEditsHash(component), Is.Not.EqualTo(before));
+        }
+
+        [Test]
+        public void プリセットの編集の有効を切り替えるとハッシュが変わる()
+        {
+            var (component, preset, _) = MakePresetOnlyComponent();
+            int before = RecolorPreview.ComputeEditsHash(component);
+
+            preset.enabled = false;
+
+            Assert.That(RecolorPreview.ComputeEditsHash(component), Is.Not.EqualTo(before));
+        }
+
+        [Test]
+        public void プリセットの編集を足すとハッシュが変わる()
+        {
+            var component = MakeComponent();
+            int before = RecolorPreview.ComputeEditsHash(component);
+
+            var preset = RecolorPresetEdit.CreateNew();
+            component.presetEdits.Add(preset);
+
+            Assert.That(RecolorPreview.ComputeEditsHash(component), Is.Not.EqualTo(before), "テクスチャが無くても数が変わる");
+        }
+
+        [Test]
+        public void プリセットの編集のテクスチャを入れ替えるとハッシュが変わる()
+        {
+            var (component, preset, _) = MakePresetOnlyComponent();
+            int before = RecolorPreview.ComputeEditsHash(component);
+
+            preset.textures[0] = Track(new Texture2D(4, 4));
+
+            Assert.That(RecolorPreview.ComputeEditsHash(component), Is.Not.EqualTo(before));
+        }
     }
 }

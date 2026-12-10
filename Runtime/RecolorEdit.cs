@@ -43,6 +43,11 @@ namespace Nekoare.ClickRecolor
         /// 連結の編集は各テクスチャに 1 つずつあり、色・選択の設定をパネルからまとめて変える
         /// </summary>
         public string groupId;
+        /// <summary>
+        /// プリセットの編集の運び役の印。保存しない: 運び役は並びを作る所とパイプラインにしか渡さない一時物で、
+        /// component.edits には入らないため、シリアライズされると「edits にある編集」と取り違える
+        /// </summary>
+        [NonSerialized] public RecolorPresetEdit preset;
 
         // ── 選択 ──
         public SelectionMode mode = SelectionMode.Island;
@@ -191,6 +196,12 @@ namespace Nekoare.ClickRecolor
         /// 初期値に戻すのはパネルの［リセット］（GradientBox.ResetSettings）
         /// </summary>
         public bool gradientInitialized;
+        /// <summary>
+        /// 「お手本に合わせる」にしたときグラデーション・画像が ON だったか。［色を指定］に戻したら ON に戻す。
+        /// 色合わせの間も ON のまま残して処理側で無視させないのは、プレビュー・アップロード時・書き出しの全部で無視させる必要があり、漏れると色が混ざるため
+        /// </summary>
+        public bool gradientBeforeMatch;
+        public bool decalBeforeMatch;
 
         // ── 選択の箱（影響範囲「箱の中」。グラデーションの箱とは別）──
         /// <summary>選択の箱の中心（対象ルートのローカル座標）</summary>

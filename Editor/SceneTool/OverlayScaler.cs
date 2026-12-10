@@ -105,13 +105,14 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             public bool follow;
         }
 
-        /// <summary>覚えた倍率を捨てて 1 に戻す</summary>
+        /// <summary>覚えた倍率を捨てて、Scene ビューの高さで決まる最初の倍率に戻す</summary>
         [MenuItem("Tools/Tocolo/オーバーレイの大きさをリセット")]
         private static void ResetScales()
         {
             EditorPrefs.DeleteKey(ScaleKeyPrefix + ToolPanelOverlay.Id);
             EditorPrefs.DeleteKey(ScaleKeyPrefix + HintOverlay.Id);
             EditorPrefs.DeleteKey(ScaleKeyPrefix + UpdateCheck.UpdateNoticeOverlay.Id);
+            EditorPrefs.DeleteKey(ScaleKeyPrefix + ColorBarOverlay.Id);
             SceneView.RepaintAll();
         }
 
@@ -156,8 +157,68 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>scaleId の倍率を使う版（他のオーバーレイの倍率に追従させるとき）</summary>
         public static float CurrentScale(Overlay overlay, string scaleId, float baseWidth)
         {
-            float saved = Mathf.Clamp(EditorPrefs.GetFloat(ScaleKeyPrefix + scaleId, 1f), MinScale, MaxScale);
+            float saved = SavedScale(overlay, scaleId);
             return Mathf.Min(saved, MaxScaleInView(overlay, baseWidth));
+        }
+
+        /// <summary>
+        /// 保存した倍率のまま描いて Scene ビューの幅に収まる、中身の幅（基準倍率での px）。測れない・浮いていないときは無限大。
+        /// 収まらない中身は CurrentScale が倍率を下げて縮めるが、縮む前に中身の数を減らしたい側が使う
+        /// </summary>
+        internal static float BaseWidthThatFits(Overlay overlay)
+        {
+            try
+            {
+                var window = overlay.containerWindow;
+                if (window == null || !overlay.floating) return float.PositiveInfinity;
+                float saved = SavedScale(overlay, overlay.id);
+                return (window.position.width - 16f) / saved - GripSpace;
+            }
+            catch
+            {
+                return float.PositiveInfinity;
+            }
+        }
+
+        /// <summary>この高さ（px）以上の Scene ビューでは、自分で変えていない倍率を 1 のままにする</summary>
+        internal const float AutoScaleViewHeight = 900f;
+
+        /// <summary>
+        /// Scene ビューが低いときに、自分で変えていない倍率を下げる下限。
+        /// これより下げると、GUI.matrix で縮めた文字が細かすぎて読みにくい
+        /// </summary>
+        internal const float MinAutoScale = 0.8f;
+
+        /// <summary>
+        /// 倍率。saved（自分でつまみを動かして覚えた値）があればそのまま、無ければ Scene ビューの高さ viewHeight から決める。
+        /// オーバーレイは画面の解像度にかかわらず同じ px で描かれるので、低い画面（FHD など）ほど Scene を大きく覆う。
+        /// 高さで決めるのは、パネルが縦に長く、まず高さが足りなくなるため。高さが分からなければ 1
+        /// </summary>
+        internal static float ScaleFor(float? saved, float viewHeight)
+        {
+            if (saved.HasValue) return Mathf.Clamp(saved.Value, MinScale, MaxScale);
+            if (float.IsNaN(viewHeight) || viewHeight <= 0f) return 1f;
+            return Mathf.Clamp(viewHeight / AutoScaleViewHeight, MinAutoScale, 1f);
+        }
+
+        private static float SavedScale(Overlay overlay, string scaleId)
+        {
+            string key = ScaleKeyPrefix + scaleId;
+            float? saved = EditorPrefs.HasKey(key) ? EditorPrefs.GetFloat(key, 1f) : (float?)null;
+            return ScaleFor(saved, ViewHeight(overlay));
+        }
+
+        internal static float ViewHeight(Overlay overlay)
+        {
+            try
+            {
+                var window = overlay?.containerWindow;
+                return window == null ? float.NaN : window.position.height;
+            }
+            catch
+            {
+                return float.NaN;
+            }
         }
 
         private static void SetScale(Overlay overlay, float baseWidth, float scale)
@@ -167,6 +228,22 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         /// <summary>オーバーレイの枠（見出しと余白）が中身に足す高さの概算（位置合わせ用）</summary>
         private const float FrameHeight = 26f;
+
+        /// <summary>オーバーレイごとの、はみ出しを寄せて最後にこちらが置いた位置（オーバーレイが捨てられたら一緒に消える）</summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Overlay, System.Runtime.CompilerServices.StrongBox<Vector2>> s_keptInside =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<Overlay, System.Runtime.CompilerServices.StrongBox<Vector2>>();
+
+        /// <summary>
+        /// はみ出しを寄せて最後にこちらが置いた位置。位置を自前で覚える側が、ユーザーの移動と取り違えないために使う
+        /// （寄せた位置を「動かされた」と覚えると、中身が縮んでも元の位置へ戻れなくなる）
+        /// </summary>
+        internal static bool TryGetKeptInsidePosition(Overlay overlay, out Vector2 position)
+        {
+            position = default;
+            if (overlay == null || !s_keptInside.TryGetValue(overlay, out var box)) return false;
+            position = box.Value;
+            return true;
+        }
 
         /// <summary>
         /// 大きさを変えた後に、オーバーレイが Scene ビューの右・下からはみ出していれば左・上へ寄せる（ユーザー提案 2026-09-26）。
@@ -182,7 +259,12 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 float maxX = Mathf.Max(0f, window.position.width - width - 8f);
                 float maxY = Mathf.Max(ToolPanelOverlay.TopMargin, window.position.height - (height + FrameHeight) - 8f);
                 var clamped = new Vector2(Mathf.Min(pos.x, maxX), Mathf.Min(pos.y, maxY));
-                if ((clamped - pos).sqrMagnitude > 0.25f) overlay.floatingPosition = clamped;
+                if ((clamped - pos).sqrMagnitude > 0.25f)
+                {
+                    overlay.floatingPosition = clamped;
+                    s_keptInside.Remove(overlay);
+                    s_keptInside.Add(overlay, new System.Runtime.CompilerServices.StrongBox<Vector2>(clamped));
+                }
             }
             catch { /* 浮動でない・取れない場合は何もしない */ }
         }

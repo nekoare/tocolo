@@ -174,7 +174,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>member の texture の選択マスクを読み戻す（プレビューと同じ作業解像度。作れなければ bytes が null）</summary>
-        private static (byte[] bytes, int width, int height) ReadMask(ClickRecolor component, RecolorEdit member, Texture2D texture)
+        internal static (byte[] bytes, int width, int height) ReadMask(ClickRecolor component, RecolorEdit member, Texture2D texture)
         {
             var renderers = RecolorSceneTool.CollectPreviewRenderers(component.gameObject);
             var users = RecolorPreview.CollectUsers(renderers, texture);

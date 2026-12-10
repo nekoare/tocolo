@@ -40,6 +40,18 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             return rows;
         }
 
+        /// <summary>書き出しの一覧に出すプリセットの編集。適用先が 1 つも残っていない物は出さない（移す先で探す手がかりが無い）</summary>
+        internal static List<RecolorPresetEdit> ListPresetRows(ClickRecolor component)
+        {
+            var rows = new List<RecolorPresetEdit>();
+            if (component == null || component.presetEdits == null) return rows;
+            foreach (var preset in component.presetEdits)
+            {
+                if (preset?.targets != null && preset.targets.Exists(t => t != null)) rows.Add(preset);
+            }
+            return rows;
+        }
+
         private static RecolorEdit RowOfGroup(ClickRecolor component, RecolorEdit edit)
         {
             foreach (var member in EditGroups.Members(component, edit))
@@ -86,7 +98,8 @@ namespace Nekoare.ClickRecolor.Editor.Copy
         }
 
         /// <summary>missingImages を渡すと、画像を入れられなかった編集の名前を足す（編集そのものは書き出す）</summary>
-        internal static CopyFile Build(ClickRecolor component, IEnumerable<RecolorEdit> rows, List<string> missingImages = null)
+        internal static CopyFile Build(ClickRecolor component, IEnumerable<RecolorEdit> rows, List<string> missingImages = null,
+            IEnumerable<RecolorPresetEdit> presets = null)
         {
             var file = new CopyFile { toolVersion = ToolVersion() };
             var root = component.transform;
@@ -115,7 +128,29 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                     file.edits.Add(MakeEntry(root, row, row, file, imageKeys, missingImages));
                 }
             }
+            if (presets != null)
+            {
+                foreach (var preset in presets)
+                {
+                    if (preset != null) file.presets.Add(MakePresetEntry(root, preset));
+                }
+            }
             return file;
+        }
+
+        private static CopyPresetEntry MakePresetEntry(Transform root, RecolorPresetEdit preset)
+        {
+            var entry = new CopyPresetEntry { presetJson = CopyFileIO.PresetToJson(preset) };
+            foreach (var target in preset.targets) if (target != null) entry.targetPaths.Add(CopyAnchor.PathOf(root, target.transform));
+            if (preset.excludedRenderers != null)
+            {
+                foreach (var r in preset.excludedRenderers) if (r != null) entry.excludedPaths.Add(CopyAnchor.PathOf(root, r.transform));
+            }
+            if (preset.offRenderers != null)
+            {
+                foreach (var r in preset.offRenderers) if (r != null) entry.offPaths.Add(CopyAnchor.PathOf(root, r.transform));
+            }
+            return entry;
         }
 
         private static CopyEntry MakeEntry(Transform root, RecolorEdit edit, RecolorEdit basisEdit, CopyFile file, Dictionary<Texture2D, string> imageKeys,
@@ -163,7 +198,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                     if (image != null && !file.images.Exists(i => i.key == image.key)) file.images.Add(image);
                 }
                 entry.imageKey = key;
-                if (key == null) missingImages?.Add(edit.name);
+                if (key == null) missingImages?.Add(EditRowInfo.DisplayName(edit));
             }
             return entry;
         }

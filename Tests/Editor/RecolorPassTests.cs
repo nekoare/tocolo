@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Nekoare.ClickRecolor.Tests
 {
     /// <summary>
-    /// 本体（無料版）のビルドパス。焼き込みのフック（RecolorBuildHook.Bake）が無いときは報告だけして何も変えないこと、
+    /// 本体（体験版）のビルドパス。焼き込みのフック（RecolorBuildHook.Bake）が無いときは報告だけして何も変えないこと、
     /// あるときはフックに任せることを RecolorPass.ExecuteCore（BuildContext 無しの seam）で確かめる
     /// </summary>
     public class RecolorPassTests
@@ -80,6 +80,42 @@ namespace Nekoare.ClickRecolor.Tests
             Assert.That(edit.targetColor, Is.EqualTo(Color.red));
         }
 
+        /// <summary>普通の編集を持たず、_texture に当てたプリセットの編集だけを持つアバター</summary>
+        private ClickRecolor MakeAvatarWithPresetOnly()
+        {
+            _root = new GameObject("avatar");
+            var component = _root.AddComponent<ClickRecolor>();
+            _texture = new Texture2D(1, 1);
+            var preset = RecolorPresetEdit.CreateNew();
+            preset.textures.Add(_texture);
+            preset.slotColors.Add(Color.red);
+            component.presetEdits.Add(preset);
+            return component;
+        }
+
+        [Test]
+        public void フックが無ければ_プリセットの編集だけでも_Error_FreeEdition_を報告する()
+        {
+            MakeAvatarWithPresetOnly();
+
+            var errors = ErrorReport.CaptureErrors(() => RecolorPass.ExecuteCore(_root, null));
+
+            Assert.That(errors.Count, Is.EqualTo(1));
+            Assert.That((errors[0].TheError as SimpleError)?.TitleKey, Is.EqualTo("Error:FreeEdition"));
+        }
+
+        [Test]
+        public void 有料版が髪用に未対応なら_髪に当てたプリセットの編集でも古いと警告する()
+        {
+            MakeAvatarWithPresetOnly();
+            AddHairUsingEditTexture();
+            bool warned = false;
+            var errors = ErrorReport.CaptureErrors(() =>
+                warned = RecolorPass.WarnUnsupportedFeatures(_root, RecolorBuildHook.FeatureDecalOverlay, orderSupported: true));
+            Assert.That(warned, Is.True);
+            Assert.That(errors.Count, Is.EqualTo(1));
+        }
+
         [Test]
         public void フックが無くても効く編集が無ければ報告しない()
         {
@@ -119,7 +155,7 @@ namespace Nekoare.ClickRecolor.Tests
         [Test]
         public void 有料版がなめらかに貼るに未対応でも_重ね貼りの編集が無ければ警告しない()
         {
-            // 無料版だけ更新されて有料版が古いときの警告（WarnUnsupportedFeatures）は、重ね貼りの編集があるときだけ出す
+            // 体験版だけ更新されて有料版が古いときの警告（WarnUnsupportedFeatures）は、重ね貼りの編集があるときだけ出す
             MakeAvatarWithEdit();
             bool warned = true;
             var errors = ErrorReport.CaptureErrors(() => warned = RecolorPass.WarnUnsupportedFeatures(_root, 0));

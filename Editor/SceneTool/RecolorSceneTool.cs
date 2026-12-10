@@ -98,8 +98,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private static int s_capturedControl;
         /// <summary>Scene のクリック・矩形の部品の番号の印。印なしだと Scene でこれより前に描かれる部品の数で番号がずれ、離しが自分宛てと分からなくなる</summary>
         private static readonly int s_controlHint = "ClickRecolor.SceneTool".GetHashCode();
-        // 診断用（2026-10-06。Scene のクリックが効かなくなる件の再発・報告の切り分けに残す。原因が確定したら消す）: 同じ部品の掴みを何度も記録しない
-        private static int s_lastLoggedForeignControl;
         private bool _rectActive;
         private bool _ctrlPressShift;
         /// <summary>矩形が「外す」（Shift を押している）か。ドラッグ中・キーの上げ下げで追い、離したときの Shift で最終的に決める</summary>
@@ -189,6 +187,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 if (view is SceneView sv) sv.wantsMouseMove = true;
             }
+            // 色バーの並び（広い順）のために、起動中だけ裏で広さを測る
+            EditorApplication.update -= EditAreas.Tick;
+            EditorApplication.update += EditAreas.Tick;
             SceneView.RepaintAll();
         }
 
@@ -208,6 +209,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             ToolSession.HideHighlight();
             ToolSession.EyedropperActive = false;
             ToolSession.MatchPickActive = false;
+            ToolSession.PresetJoinActive = false;
+            ToolSession.BulkColorHex = null;
             EndTipPick();
             // なぞりの途中で終了したら、そこまでなぞった分を保存して道具を置く
             FinishBrushStroke();
@@ -221,6 +224,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             ToolSession.BoxChoiceEditId = null;
             // シールの面探しに読み戻した選択マスクを手放す
             StickerSurface.Clear();
+            EditorApplication.update -= EditAreas.Tick;
+            EditAreas.Clear();
             ToolSession.HoverPick = null;
             // クリック用に取っておいた元テクスチャのデコード結果を手放す（プレビューが使っている分は残る）
             SourceTextureLoader.TrimIdle();
@@ -245,13 +250,10 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private void ReleaseStaleCapture(Event e)
         {
             if (s_capturedControl == 0) return;
-            string reason = null;
-            if (GUIUtility.hotControl != s_capturedControl) reason = "ほかで放された";
-            else if (!_ctrlPressPending && !_imagePressPending && !_brushStroke && _tipPickUndoGroup < 0) reason = "押下中の印が無いのに掴んだまま";
-            else if (e.type == EventType.MouseDown) reason = "離しを取りこぼしたまま次の押下";
-            if (reason == null) return;
-            // ほかで放されたのは異常ではない（ツールの切り替え等）ので記録しない
-            if (GUIUtility.hotControl == s_capturedControl) Debug.Log($"[Tocolo][調査] 掴んだままのマウスを放しました（{reason}）"); // 診断用（2026-10-06。Scene のクリックが効かなくなる件の再発・報告の切り分けに残す。原因が確定したら消す）
+            bool stale = GUIUtility.hotControl != s_capturedControl
+                || (!_ctrlPressPending && !_imagePressPending && !_brushStroke && _tipPickUndoGroup < 0)
+                || e.type == EventType.MouseDown;
+            if (!stale) return;
             // なぞりの途中なら、そこまでなぞった分は保存する
             FinishBrushStroke();
             // 長さ選びの途中なら、そこまでを 1 回の Undo にまとめて終える（押したままの扱いが残ると、次のクリックが長さ選びに吸われない・終わらない）
@@ -270,6 +272,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             if (e.type == EventType.Layout) SeparatePartOverlay.SyncDisplayed(sceneView);
             // 更新のお知らせ（同意の確認か新しい版）は出す物があるときだけ、「操作」の小窓の上に出す
             if (e.type == EventType.Layout) KeepNoticeAboveHint(sceneView);
+            // 色バーは開いている間だけ出し、動かされた位置を覚える
+            if (e.type == EventType.Layout) KeepColorBarAtBottom(sceneView);
             // control ID の並びを全イベントで一定にするため、分岐より前に取る（印付きにして、他の部品の数で番号がずれないようにする）
             int controlId = GUIUtility.GetControlID(s_controlHint, FocusType.Passive);
             // 掴んだまま残ったマウスを放す（Scene の左右クリックが効かなくなるのを防ぐ）
@@ -289,22 +293,27 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 e.Use();
                 FinishBrushStroke();
                 ToolSession.Brush = BrushMode.None;
+                ToolSession.BulkColorHex = null;
                 sceneView.Repaint();
                 return;
             }
-            // Esc は対象未設定でも効かせる（ツールバーから直接有効化した場合も抜けられるように）。スポイト中は先にスポイトだけやめる
+            // Esc は対象未設定でも効かせる（ツールバーから直接有効化した場合も抜けられるように）。
+            // スポイト中・色バーの「まとめて変える」の間は、先にそれだけやめる
             if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape)
             {
                 e.Use();
-                if (ToolSession.EyedropperActive || ToolSession.MatchPickActive || ToolSession.TipPickActive)
+                if (ToolSession.EyedropperActive || ToolSession.MatchPickActive || ToolSession.TipPickActive || ToolSession.PresetJoinActive
+                    || ToolSession.BulkColorHex != null)
                 {
                     ToolSession.EyedropperActive = false;
                     ToolSession.MatchPickActive = false;
+                    ToolSession.PresetJoinActive = false;
+                    ToolSession.BulkColorHex = null;
                     EndTipPick();
-                    sceneView.Repaint();
+                    SceneView.RepaintAll();
                     return;
                 }
-                ToolManager.RestorePreviousTool();
+                Deactivate();
                 return;
             }
 
@@ -337,12 +346,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             // 箱のハンドルなど他のコントロールがマウスを掴んでいる間は、クリック・ドラッグを処理しない
             if (e.isMouse && GUIUtility.hotControl != 0 && GUIUtility.hotControl != controlId && GUIUtility.hotControl != s_capturedControl)
             {
-                // 診断用（2026-10-06。Scene のクリックが効かなくなる件の再発・報告の切り分けに残す。原因が確定したら消す）: 左の押下が誰にも使われていないのに、ほかの部品が掴んだまま（取り残し）なら記録する
-                if (e.type == EventType.MouseDown && e.button == 0 && !e.alt && GUIUtility.hotControl != s_lastLoggedForeignControl)
-                {
-                    s_lastLoggedForeignControl = GUIUtility.hotControl;
-                    Debug.Log($"[Tocolo][調査] Scene をクリックしたとき、ほかの部品がマウスを掴んだままでした（番号 {GUIUtility.hotControl}、Tocolo は {controlId}）");
-                }
                 return;
             }
 
@@ -408,6 +411,20 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     e.Use();
                     PickMatchReference(root, e.mousePosition);
                     sceneView.Repaint();
+                }
+                return;
+            }
+
+            // プリセットの「同じ色にする」: クリックで「移す所」→「合わせる先」の順に選ぶ（編集は作らない）。外したら選び中のまま
+            if (ToolSession.PresetJoinActive)
+            {
+                Cursor.SetCursor(CrosshairCursor, new Vector2(CrosshairSize * 0.5f, CrosshairSize * 0.5f), CursorMode.Auto);
+                EditorGUIUtility.AddCursorRect(new Rect(0f, 0f, sceneView.position.width, sceneView.position.height), MouseCursor.CustomCursor);
+                if (e.type == EventType.MouseDown && e.button == 0 && !e.alt)
+                {
+                    e.Use();
+                    PickPresetJoin(root, sceneView, e.mousePosition);
+                    SceneView.RepaintAll();
                 }
                 return;
             }
@@ -951,6 +968,49 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>
+        /// プリセットの「同じ色にする」: mousePosition の下の所の色を決めている種を、1 回目は「移す所」として覚え、
+        /// 2 回目は「合わせる先」として組を足して選び中を終える（もう同じ色なら知らせて終える）。当たらないときは何もせず、適用先の外は知らせるだけ（どちらも選び中のまま）。
+        /// 選び中に別のプリセットへ切り替えた・プリセットを選んでいないときはやめる
+        /// </summary>
+        private void PickPresetJoin(GameObject root, SceneView sceneView, Vector2 mousePosition)
+        {
+            var component = root.GetComponent<ClickRecolor>();
+            var preset = component != null ? PresetEditRows.Find(component, ToolSession.CurrentPresetId) : null;
+            if (preset == null || preset.id != ToolSession.PresetJoinPresetId)
+            {
+                ToolSession.PresetJoinActive = false;
+                return;
+            }
+
+            if (_picker == null) _picker = new ScenePicker(); // ドメインリロード直後の保険
+            CollectPickRenderers(root);
+            var ray = HandleUtility.GUIPointToWorldRay(mousePosition);
+            CollectVisibleRenderers(mousePosition, root, _visibleRenderers);
+            if (!TryPickVisible(_visibleRenderers, ray, out var hit) || !TryGetSourceTexture(hit, out var texture)) return;
+            int seed = Preset.PresetJoins.SeedAt(preset, hit.renderer, hit.subMeshIndex, hit.triangleIndex, hit.uv, texture);
+            if (seed < 0)
+            {
+                sceneView.ShowNotification(new GUIContent(Locales.Tr("Scene:Preset:JoinOutside")));
+                return;
+            }
+            if (ToolSession.PresetJoinFromSeed < 0)
+            {
+                ToolSession.PresetJoinFromSeed = seed;
+                return;
+            }
+            int from = ToolSession.PresetJoinFromSeed;
+            if (from == seed || preset.seedSlots != null && from < preset.seedSlots.Count && seed < preset.seedSlots.Count
+                && preset.seedSlots[from] == preset.seedSlots[seed])
+            {
+                sceneView.ShowNotification(new GUIContent(Locales.Tr("Scene:Preset:JoinSame")));
+                ToolSession.PresetJoinActive = false;
+                return;
+            }
+            Preset.PresetJoins.Add(component, preset, from, seed);
+            ToolSession.PresetJoinActive = false;
+        }
+
+        /// <summary>
         /// お手本選び: mousePosition の下の Renderer とマテリアル枠を今の編集のお手本にし、選び中を終える。当たらなければ何もしない。
         /// 当てるのはスポイトと同じく対象アバターの中だけ（アバターの外の髪は欄へのドラッグ＆ドロップで指定する）
         /// </summary>
@@ -1242,7 +1302,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         /// <summary>
         /// 対象（ルート）を root に変える（null で外す）。別の対象に変えるときは、色未設定の仮の編集を捨て（DiscardPendingEdit。色欄は新しい対象の
-        /// 編集しか出せず、消す手段が無くなるため）、前の対象でのクリックの印と案内も消す。
+        /// 編集しか出せず、消す手段が無くなるため）、前の対象でのクリックの印と案内・色バーのプリセットの適用先も消す。
         /// 対象を決めただけではコンポーネントを付けない（付けるのは最初の編集を作るとき）
         /// </summary>
         internal static void SetTarget(GameObject root)
@@ -1254,6 +1314,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 ToolSession.LastPick = null;
                 ToolSession.LastPickColor = null;
                 ToolSession.UnreadableRenderer = null;
+                ToolSession.PresetTargets.Clear();
             }
             ToolSession.SetActiveRoot(root);
         }
@@ -1262,7 +1323,10 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         public static void Deactivate()
         {
-            if (IsActive) ToolManager.RestorePreviousTool();
+            // RestorePreviousTool（1つ前のツールへ戻す）は使わない。Unity は手のひらツールを「1つ前」として覚えないので、
+            // このツール→手のひら→このツールと来ると戻り先がこのツール自身になり、何も起きず終了できない。
+            // 最後に使った移動・回転などの操作ツールへ戻す
+            if (IsActive) ToolManager.RestorePreviousPersistentTool();
         }
     }
 }

@@ -10,7 +10,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
     /// 対象アバターの編集の一覧。「Tocolo」パネルの「編集一覧」ボタンで開閉し、除外リストと同じ場所に出す（開くと除外リストは閉じる）。
     /// 行を押すとその編集を選ぶ。有効のチェックはその場で切り替える。
     /// 名前の入力欄・並べ替え・行ごとの削除は置かない（この幅に名前の入力欄を入れると名前が読めなくなり、
-    /// 連結の削除の扱いも Inspector の一覧と二重に持つことになる。削除は選んだ後のパネルの「削除」で足りる）
+    /// 連結の削除の扱いも Inspector の一覧と二重に持つことになる。削除は選んだ後のパネルの「削除」で足りる）。
+    /// プリセットの編集は普通の編集の上に別の行で出し、行に × を置く（パネルの「削除」は普通の編集を選んでいるときしか出ない）
     /// </summary>
     [Overlay(typeof(SceneView), Id, "Tocolo: 編集一覧")]
     internal sealed class EditListOverlay : IMGUIOverlay
@@ -21,6 +22,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>Scene ビューの下に残す余白</summary>
         private const float ViewMargin = 12f;
         private const float RowHeight = 20f;
+        /// <summary>種類の列の最小の幅（「パーツ」「色」などが入る幅）</summary>
+        private const float ModeMinWidth = 36f;
         /// <summary>中身が未測定のときの仮の高さ</summary>
         private const float EstimatedHeight = 60f;
         /// <summary>警告の印に使う、テクスチャの使われ方を取り直す間隔（秒）。マテリアルを全部たどるので描画のたびには取らない</summary>
@@ -58,14 +61,27 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         internal static bool TryGetShownRect(SceneView view, out Rect rect) =>
             PanelSideOverlay.TryGetShownRect(view, Id, Width * s_lastScale, (s_shownHeight > 0f ? s_shownHeight : EstimatedHeight) * s_lastScale, out rect);
 
-        /// <summary>色を決めた編集の数。連結は 1 件、クリック直後の色未設定の編集は仮の状態なので数えない（Inspector の一覧の件数と同じ）</summary>
+        /// <summary>
+        /// 一覧の件数（Inspector の見出しとパネルのボタンで共通）。普通の編集は色を決めた物だけ・連結は 1 件
+        /// （クリック直後の色未設定の編集は仮の状態なので数えない）。プリセットの編集は 1 行 1 件
+        /// </summary>
         internal static int CountDecided(ClickRecolor component)
         {
-            if (component == null || component.edits == null) return 0;
+            if (component == null) return 0;
             int count = 0;
-            foreach (var e in component.edits)
+            if (component.edits != null)
             {
-                if (e != null && e.IsKept && EditGroups.IsHead(component, e)) count++;
+                foreach (var e in component.edits)
+                {
+                    if (e != null && e.IsKept && EditGroups.IsHead(component, e)) count++;
+                }
+            }
+            if (component.presetEdits != null)
+            {
+                foreach (var p in component.presetEdits)
+                {
+                    if (p != null) count++;
+                }
             }
             return count;
         }
@@ -118,11 +134,15 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 return;
             }
             var component = root.GetComponent<ClickRecolor>();
-            if (component == null || component.edits == null || component.edits.Count == 0)
+            bool hasEdits = component != null && component.edits != null && component.edits.Count > 0;
+            bool hasPresets = component != null && component.presetEdits != null && component.presetEdits.Count > 0;
+            if (!hasEdits && !hasPresets)
             {
                 GUILayout.Label(Locales.Tr("Scene:EditList:Empty"), EditorStyles.miniLabel);
                 return;
             }
+            if (hasPresets) DrawPresetRows(component, contentWidth);
+            if (!hasEdits) return;
             GUILayout.Label(Locales.Tr("Scene:EditList:Caption"), EditorStyles.wordWrappedMiniLabel);
             RefreshUsedTextures(root);
 
@@ -144,6 +164,93 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 SceneView.RepaintAll();
             }
             if (select != null) Select(component, select);
+        }
+
+        /// <summary>
+        /// プリセットの編集の行（普通の編集より上）。component.presetEdits を直接読む（運び役は id で引けない保存しない編集なので、一覧には渡さない）。
+        /// 行を押すと、パネルでそのプリセットの調整（不透明度など）を触れるようにする
+        /// </summary>
+        private static void DrawPresetRows(ClickRecolor component, float contentWidth)
+        {
+            // 切り替え・外すは、一覧を描き終えてから反映する（描画の途中で presetEdits が変わると後ろの行がずれる）
+            string toggledId = null, removeId = null, selectId = null;
+            bool toggledValue = false;
+            foreach (var preset in component.presetEdits)
+            {
+                if (preset == null) continue;
+                DrawPresetRow(preset, contentWidth, ref toggledId, ref toggledValue, ref removeId, ref selectId);
+            }
+            if (selectId != null && selectId != ToolSession.CurrentPresetId)
+            {
+                // 色未設定の仮の編集は、普通の編集を切り替えるときと同じく捨てる
+                RecolorSceneTool.SelectEdit(null);
+                ToolSession.CurrentPresetId = selectId;
+                ShowPresetInColorBar(component.presetEdits.Find(p => p != null && p.id == selectId));
+                SceneView.RepaintAll();
+            }
+            bool changed = toggledId != null && PresetEditRows.SetEnabled(component, toggledId, toggledValue);
+            changed |= removeId != null && PresetEditRows.Remove(component, removeId);
+            if (changed) SceneView.RepaintAll();
+        }
+
+        /// <summary>
+        /// 下のバーのプリセットの区画（選んでいるセット・適用先）を、選んだプリセットの編集に合わせる。
+        /// そのまま［色を入れ替える］や別のセットを選ぶと、この編集を書き換える（同じ適用先に当て直すため）
+        /// </summary>
+        private static void ShowPresetInColorBar(RecolorPresetEdit preset)
+        {
+            if (preset == null) return;
+            ColorSetSelection.SelectedId = ColorSetSelection.IdForEdit(preset.sourceSetId, ColorSetSelection.SelectedId, UserColorSetsStore.Get());
+            ToolSession.PresetTargets.Clear();
+            foreach (var target in preset.targets)
+            {
+                if (target != null) ToolSession.PresetTargets.Add(target);
+            }
+        }
+
+        /// <summary>1 行: 有効のチェック／名前／×（外す）／枠の色の小さい見本／種類「プリセット」</summary>
+        private static void DrawPresetRow(RecolorPresetEdit preset, float contentWidth,
+            ref string toggledId, ref bool toggledValue, ref string removeId, ref string selectId)
+        {
+            var row = GUILayoutUtility.GetRect(contentWidth, RowHeight, GUILayout.ExpandWidth(true));
+            bool current = preset.id == ToolSession.CurrentPresetId;
+            var e = Event.current;
+            if (e.type == EventType.Repaint && current) EditorGUI.DrawRect(row, SelectedRowColor);
+            const float gap = 4f;
+            const float toggleWidth = 16f;
+            const float removeWidth = 18f;
+            float line = EditorGUIUtility.singleLineHeight;
+            float y = row.y + (row.height - line) * 0.5f;
+            var toggleRect = new Rect(row.x + 2f, y, toggleWidth, line);
+            // 種類と色見本は普通の行（DrawRow）と同じ列にそろえ、× は色見本の左に置く
+            var modeContent = new GUIContent(EditRowInfo.PresetModeLabel);
+            float modeWidth = EditRowInfo.ModeColumnWidth(ModeMinWidth);
+            var modeRect = new Rect(row.xMax - modeWidth, y, modeWidth, line);
+            float swatchesX = modeRect.x - gap - EditRowInfo.PresetSwatchesWidth(preset);
+            var removeRect = new Rect(swatchesX - gap - removeWidth, y + 1f, removeWidth, line - 2f);
+            var nameRect = new Rect(toggleRect.xMax + gap, y, Mathf.Max(0f, removeRect.x - gap - (toggleRect.xMax + gap)), line);
+
+            EditorGUI.BeginChangeCheck();
+            bool enabled = EditorGUI.Toggle(toggleRect, preset.enabled);
+            if (EditorGUI.EndChangeCheck())
+            {
+                toggledId = preset.id;
+                toggledValue = enabled;
+            }
+            GUI.Label(nameRect, EditRowInfo.PresetName(preset), current ? EditorStyles.boldLabel : EditorStyles.label);
+            EditRowInfo.DrawPresetSwatches(preset, swatchesX, y, line);
+            GUI.Label(modeRect, modeContent, EditorStyles.miniLabel);
+            if (GUI.Button(removeRect, new GUIContent("×", Locales.Tr("Scene:EditList:PresetRemove")), EditRowInfo.RemoveButtonStyle)
+                && Event.current.button == 0)
+            {
+                removeId = preset.id;
+            }
+            // チェックと×は先に描いたので、その上で押した MouseDown はそちらが使い終えている
+            if (e.type == EventType.MouseDown && e.button == 0 && row.Contains(e.mousePosition))
+            {
+                selectId = preset.id;
+                e.Use();
+            }
         }
 
         private static void RefreshUsedTextures(GameObject root)
@@ -176,7 +283,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             const float toggleWidth = 16f;
             const float iconWidth = 18f;
             const float swatchWidth = 28f;
-            const float modeWidth = 36f;
+            float modeWidth = EditRowInfo.ModeColumnWidth(ModeMinWidth);
             float line = EditorGUIUtility.singleLineHeight;
             float y = row.y + (row.height - line) * 0.5f;
             var toggleRect = new Rect(row.x + 2f, y, toggleWidth, line);
@@ -206,7 +313,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 GUI.Label(new Rect(nameRect.xMax - countWidth, y, countWidth, line), countContent, EditorStyles.miniLabel);
                 nameRect.width = Mathf.Max(0f, nameRect.width - countWidth - gap);
             }
-            string name = string.IsNullOrEmpty(edit.name) ? Locales.Tr("Scene:EditList:Unnamed") : edit.name;
+            string name = EditRowInfo.DisplayName(edit);
             GUI.Label(nameRect, name, current ? EditorStyles.boldLabel : EditorStyles.label);
 
             if (edit.hasTarget)

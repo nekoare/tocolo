@@ -176,7 +176,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var first = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), null);
-            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue, GradientTarget.Start);
 
             var second = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), null);
 
@@ -227,7 +227,7 @@ namespace Nekoare.ClickRecolor.Tests
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), null);
 
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.white);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.white, GradientTarget.Start);
 
             Assert.That(edit.hasTarget, Is.True);
             Assert.That(edit.targetColor, Is.EqualTo(Color.white));
@@ -235,10 +235,43 @@ namespace Nekoare.ClickRecolor.Tests
 
             // 手動で動かした値は、以後の色変更で上書きしない
             edit.darkEndRatio = 0.2f;
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
 
             Assert.That(edit.targetColor, Is.EqualTo(Color.red));
             Assert.That(edit.darkEndRatio, Is.EqualTo(0.2f));
+        }
+
+        [Test]
+        public void 色合わせにしてから色の指定に戻すと_グラデーションと画像は前のONOFFに戻る()
+        {
+            var component = MakeComponent();
+            var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
+            edit.gradientEnabled = true;
+            edit.decalEnabled = false;
+
+            ToolPanelOverlay.SetMatchMode(component, edit, true);
+            Assert.That(edit.gradientEnabled, Is.False, "色合わせの間はグラデーションを組み合わせない");
+
+            ToolPanelOverlay.SetMatchMode(component, edit, false);
+            Assert.That(edit.gradientEnabled, Is.True);
+            Assert.That(edit.decalEnabled, Is.False, "OFF だった物は OFF のまま");
+        }
+
+        [Test]
+        public void 色合わせから戻したあとにOFFにした画像は_次に色合わせから戻してもONに戻らない()
+        {
+            var component = MakeComponent();
+            var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
+            edit.decalEnabled = true;
+            ToolPanelOverlay.SetMatchMode(component, edit, true);
+            ToolPanelOverlay.SetMatchMode(component, edit, false);
+            edit.decalEnabled = false;
+
+            // 2 回目の色合わせ→戻すでは、1 回目の ON を持ち越さない
+            ToolPanelOverlay.SetMatchMode(component, edit, true);
+            ToolPanelOverlay.SetMatchMode(component, edit, false);
+
+            Assert.That(edit.decalEnabled, Is.False);
         }
 
         [Test]
@@ -246,7 +279,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
             edit.darkEndRatio = 0.2f;
 
             ToolPanelOverlay.ResetToOriginal(component, edit);
@@ -257,7 +290,7 @@ namespace Nekoare.ClickRecolor.Tests
             Assert.That(ToolSession.CurrentEditId, Is.EqualTo(edit.id), "現在の編集（ハイライト）はそのまま");
 
             // 次に色を選んだときは、初回と同じく暗部の明るさを自動調整する
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.white);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.white, GradientTarget.Start);
 
             Assert.That(edit.hasTarget, Is.True);
             Assert.That(edit.darkEndRatio, Is.EqualTo(DarkEndAutoAdjust.Compute(Color.white)));
@@ -352,7 +385,7 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeChartAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
 
             // 同じチャート A の、別の三角形の点（y が反転していれば A は y = 34..60 になり、パディング 8 を足しても届かない）
             var found = RecolorSceneTool.FindEditContaining(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)));
@@ -366,7 +399,7 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeChartAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
 
             // チャート B（パディングは被覆の外にしか広がらないので、B の内側は選択外）
             var found = RecolorSceneTool.FindEditContaining(component, MakeChartHit(renderer, texture, 2, ChartPx(46, 32)));
@@ -383,7 +416,7 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeChartAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
             Assert.That(RecolorSceneTool.FindEditContaining(component, MakeChartHit(renderer, texture, 2, ChartPx(46, 32))), Is.Null,
                 "前提: チャート B は範囲の外");
 
@@ -416,9 +449,9 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeChartAvatar();
             var first = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue, GradientTarget.Start);
             var second = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, second, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, second, Color.red, GradientTarget.Start);
 
             var found = RecolorSceneTool.FindEditContaining(component, MakeChartHit(renderer, texture, 0, ChartPx(16, 12)));
 
@@ -466,7 +499,7 @@ namespace Nekoare.ClickRecolor.Tests
             var (component, renderer, texture) = MakeChartAvatar();
             var decal = MakeDecalEdit(component, renderer, texture);
             var plain = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, plain, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, plain, Color.blue, GradientTarget.Start);
             Assert.That(component.edits.IndexOf(plain), Is.GreaterThan(component.edits.IndexOf(decal)), "前提: ふつうの編集が後ろ");
 
             var found = RecolorSceneTool.FindEditContaining(component, MakeChartHitAt(renderer, texture, 0, ChartPx(24, 17)));
@@ -485,7 +518,7 @@ namespace Nekoare.ClickRecolor.Tests
             Assert.That(RecolorSceneTool.FindEditContaining(component, MakeChartHitAt(renderer, texture, 1, ChartPx(8, 17))), Is.Null);
 
             var plain = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, plain, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, plain, Color.blue, GradientTarget.Start);
             Assert.That(RecolorSceneTool.FindEditContaining(component, MakeChartHitAt(renderer, texture, 1, ChartPx(8, 17))), Is.SameAs(plain));
         }
 
@@ -510,9 +543,9 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeChartAvatar();
             var first = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue, GradientTarget.Start);
             var second = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, second, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, second, Color.red, GradientTarget.Start);
             var hit = MakeChartHit(renderer, texture, 0, ChartPx(16, 12));
             ToolSession.CurrentEditId = second.id;
 
@@ -528,12 +561,12 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeChartAvatar();
             var first = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, first, Color.blue, GradientTarget.Start);
             var second = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, second, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, second, Color.red, GradientTarget.Start);
             // 今の編集はチャート B
             var other = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 2, ChartPx(46, 32)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, other, Color.green);
+            ToolPanelOverlay.ApplyTargetColor(component, other, Color.green, GradientTarget.Start);
             ToolSession.CurrentEditId = other.id;
 
             var resolved = RecolorSceneTool.ResolveEdit(component, MakeChartHit(renderer, texture, 0, ChartPx(16, 12)), null, forceNew: false, cycle: true);
@@ -547,7 +580,7 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeChartAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
             ToolSession.CurrentEditId = edit.id;
 
             var resolved = RecolorSceneTool.ResolveEdit(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)), null, forceNew: false, cycle: true);
@@ -564,7 +597,7 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeChartAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
             var hit = MakeChartHit(renderer, texture, 1, ChartPx(8, 20));
 
             // 前提: forceNew = false なら同じ点で既存の編集が選ばれる（新しい編集は作らない）
@@ -658,7 +691,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var (component, renderer, texture) = MakeChartAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
 
             var result = RecolorSceneTool.ResolveSeedToggle(component, edit, MakeChartHit(renderer, texture, 1, ChartPx(8, 20)));
 
@@ -1115,7 +1148,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
             edit.gradientEnabled = true;
 
             ToolPanelOverlay.ResetToOriginal(component, edit);
@@ -1128,7 +1161,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
             ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.End);
             edit.gradientEnabled = true;
 
@@ -1149,7 +1182,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var reset = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, reset, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, reset, Color.red, GradientTarget.Start);
             ToolPanelOverlay.ResetEditingColor(component, reset, GradientTarget.Start);
             Assert.That(reset.hasTarget, Is.False, "見た目は元どおり（色未設定）");
             Assert.That(reset.confirmed, Is.True, "一度色を決めた印は残る");
@@ -1170,7 +1203,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
 
             ToolPanelOverlay.ResetEditingColor(component, edit, GradientTarget.Start);
 
@@ -1183,7 +1216,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
             ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.End);
             edit.gradientEnabled = true;
             edit.gamma = 0.5f;
@@ -1207,7 +1240,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
             ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.End);
             edit.darkEndRatio = 0.1f;
             edit.shadingStretch = 0.8f;
@@ -1247,7 +1280,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
             ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.End);
             edit.gradientEnabled = true;
             edit.gradientMidStops.Add(new RecolorGradientStop { position = 0.2f, color = Color.white });
@@ -1267,7 +1300,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
             edit.gradientEnabled = true;
             edit.gradientMidStops.Add(new RecolorGradientStop { position = 0.5f, color = Color.yellow });
 
@@ -1283,7 +1316,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var component = MakeComponent();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(_texture), Color.green);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.red, GradientTarget.Start);
             GradientBox.SetEnabled(component, edit, true);
             edit.gradientMidStops.Add(new RecolorGradientStop { position = 0.5f, color = Color.yellow });
 
@@ -1460,7 +1493,7 @@ namespace Nekoare.ClickRecolor.Tests
             {
                 var front = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
                 front.separatePart = true;
-                ToolPanelOverlay.ApplyTargetColor(component, front, Color.blue);
+                ToolPanelOverlay.ApplyTargetColor(component, front, Color.blue, GradientTarget.Start);
 
                 Assert.That(RecolorSceneTool.FindEditContaining(component, MakeChartHit(renderer, texture, 1, ChartPx(8, 20))), Is.SameAs(front),
                     "分けたパーツの中なら今までどおり選ぶ");
@@ -1484,7 +1517,7 @@ namespace Nekoare.ClickRecolor.Tests
             {
                 var front = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
                 front.separatePart = true;
-                ToolPanelOverlay.ApplyTargetColor(component, front, Color.blue);
+                ToolPanelOverlay.ApplyTargetColor(component, front, Color.blue, GradientTarget.Start);
 
                 // Shift＋クリック（必ず新しい編集を作る）
                 var back = RecolorSceneTool.ResolveEdit(component, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)), null, forceNew: true);
@@ -1504,7 +1537,7 @@ namespace Nekoare.ClickRecolor.Tests
             RequireMaskGpu();
             var (component, renderer, texture) = MakeSharedUvAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
 
             // OFF の編集は同じ絵の所すべてに色が付くので、奥の板も範囲の中
             Assert.That(RecolorSceneTool.FindEditContaining(component, MakeChartHit(renderer, texture, 2, ChartPx(20, 10))), Is.SameAs(edit));
@@ -1554,7 +1587,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var (component, renderer, texture) = MakeSharedUvAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeChartHit(renderer, texture, 0, ChartPx(20, 10)), null);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
 
             var result = RecolorSceneTool.ResolveSeedToggle(component, edit, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)));
 
@@ -1570,7 +1603,7 @@ namespace Nekoare.ClickRecolor.Tests
             edit.separatePart = true;
             edit.perSeedStats = true;
             RecolorSceneTool.ResolveSeedToggle(component, edit, MakeChartHit(renderer, texture, 2, ChartPx(20, 10)));
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.blue, GradientTarget.Start);
 
             var users = RecolorPreview.CollectUsers(RecolorSceneTool.CollectPreviewRenderers(component.gameObject), texture);
             var job = RecolorPipeline.PrepareJob(edit, texture, ChartSize, users);

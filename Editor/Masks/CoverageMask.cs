@@ -114,28 +114,50 @@ namespace Nekoare.ClickRecolor.Editor.Masks
                 s_cache.Remove(k);
             }
 
+            var rt = Build(users, width, height);
+            if (rt == null) return null;
+            s_cache[key] = rt;
+            return rt;
+        }
+
+        /// <summary>
+        /// users の被覆を width×height で作る（キャッシュしない。返した RT は呼び出し側の所有で、MaskTextures.Destroy すること）。
+        /// テクスチャの利用者の一部だけの被覆（プリセットの適用先など）に使う。GPU が使えなければ null
+        /// </summary>
+        internal static RenderTexture Build(
+            IReadOnlyList<(Mesh mesh, int submesh, Vector2 uvScale, Vector2 uvOffset)> users, int width, int height)
+        {
+            if (users == null || width <= 0 || height <= 0 || !UvRasterizer.IsAvailable) return null;
             var rt = MaskTextures.Create(width, height, "ClickRecolor_Coverage");
             UvRasterizer.Clear(rt);
             var verts = new List<Vector2>();
-            foreach (var (mesh, submesh, uvScale, uvOffset) in users)
+            try
             {
-                if (mesh == null || !mesh.isReadable) continue;
-                if (submesh < 0 || submesh >= mesh.subMeshCount) continue;
-                if (mesh.GetTopology(submesh) != MeshTopology.Triangles) continue;
-                var uv = mesh.uv;
-                if (uv == null || uv.Length != mesh.vertexCount) continue;
-                var triangles = mesh.GetTriangles(submesh);
-
-                // 利用者ごとに描く。塗りは「当たった画素に 1」だけなので同じ RT に重ねると max 合成になる
-                verts.Clear();
-                int triCount = triangles.Length / 3;
-                for (int t = 0; t < triCount; t++)
+                foreach (var (mesh, submesh, uvScale, uvOffset) in users)
                 {
-                    UvRasterizer.AppendTriangle(verts, uv, triangles, t, width, height, uvScale, uvOffset);
+                    if (mesh == null || !mesh.isReadable) continue;
+                    if (submesh < 0 || submesh >= mesh.subMeshCount) continue;
+                    if (mesh.GetTopology(submesh) != MeshTopology.Triangles) continue;
+                    var uv = mesh.uv;
+                    if (uv == null || uv.Length != mesh.vertexCount) continue;
+                    var triangles = mesh.GetTriangles(submesh);
+
+                    // 利用者ごとに描く。塗りは「当たった画素に 1」だけなので同じ RT に重ねると max 合成になる
+                    verts.Clear();
+                    int triCount = triangles.Length / 3;
+                    for (int t = 0; t < triCount; t++)
+                    {
+                        UvRasterizer.AppendTriangle(verts, uv, triangles, t, width, height, uvScale, uvOffset);
+                    }
+                    UvRasterizer.Draw(rt, verts);
                 }
-                UvRasterizer.Draw(rt, verts);
             }
-            s_cache[key] = rt;
+            catch
+            {
+                // 塗りは例外で止まることがある（タイルが多すぎる等）。作りかけはキャッシュに入らず誰も解放しないので、ここで捨てる
+                MaskTextures.Destroy(rt);
+                throw;
+            }
             return rt;
         }
 

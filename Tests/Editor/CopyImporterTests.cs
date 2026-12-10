@@ -42,7 +42,126 @@ namespace Nekoare.ClickRecolor.Tests
             return (root, hair, body);
         }
 
-        private static CopyFile Export(ClickRecolor component) => CopyExporter.Build(component, CopyExporter.ListRows(component));
+        private static CopyFile Export(ClickRecolor component) =>
+            CopyExporter.Build(component, CopyExporter.ListRows(component), presets: CopyExporter.ListPresetRows(component));
+
+        /// <summary>targets に当てたのと同じ形のプリセットの編集（色の分け方と調整を持つ。テクスチャを読まずに作る）</summary>
+        private static RecolorPresetEdit MakePreset(ClickRecolor component, Texture2D texture, params GameObject[] targets)
+        {
+            var preset = RecolorPresetEdit.CreateNew();
+            preset.name = "服";
+            preset.targets = targets.ToList();
+            preset.textures.Add(texture);
+            preset.seeds.Add(new Vector3(0.6f, 0.1f, 0.05f));
+            preset.seeds.Add(new Vector3(0.3f, -0.05f, 0.1f));
+            preset.seedSlots.AddRange(new[] { 0, 1 });
+            preset.slotColors.AddRange(new[] { Color.red, Color.blue });
+            preset.seedAreas.AddRange(new[] { 10f, 5f });
+            preset.sourceSetId = "builtin.test";
+            preset.strength = 0.7f;
+            preset.brightness = 0.1f;
+            preset.joins.Add(new RecolorPresetJoin { from = new Vector3(0.3f, -0.05f, 0.1f), to = new Vector3(0.6f, 0.1f, 0.05f) });
+            component.presetEdits.Add(preset);
+            return preset;
+        }
+
+        [Test]
+        public void プリセットの編集も_同じ場所の物に付け直して別アバターへ移る()
+        {
+            var hairMesh = _kit.MakeMesh("Hair");
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var bodyTex = _kit.MakeTextureAsset(Color.gray);
+            var (a, hairA, bodyA) = MakeAvatar("A", hairMesh, _kit.MakeMesh("BodyA"), tex, bodyTex);
+            var (b, hairB, bodyB) = MakeAvatar("B", hairMesh, _kit.MakeMesh("BodyB"), tex, bodyTex);
+            var source = a.AddComponent<ClickRecolor>();
+            var original = MakePreset(source, tex, hairA.gameObject, bodyA.gameObject);
+            original.offRenderers.Add(bodyA);
+            original.excludedRenderers.Add(bodyA);
+
+            var result = CopyImporter.Apply(b, Export(source), ImportMode.Add);
+
+            var target = b.GetComponent<ClickRecolor>();
+            Assert.AreEqual(1, target.presetEdits.Count);
+            var moved = target.presetEdits[0];
+            Assert.AreEqual(new[] { hairB.gameObject, bodyB.gameObject }, moved.targets.ToArray());
+            Assert.AreEqual(new Renderer[] { bodyB }, moved.offRenderers.ToArray());
+            Assert.AreEqual(new Renderer[] { bodyB }, moved.excludedRenderers.ToArray());
+            Assert.AreEqual(new[] { tex }, moved.textures.ToArray(), "運ぶテクスチャは外したメッシュを除いた範囲から作り直す");
+            Assert.AreEqual(original.seeds, moved.seeds);
+            Assert.AreEqual(original.seedSlots, moved.seedSlots);
+            Assert.AreEqual(original.slotColors, moved.slotColors);
+            Assert.AreEqual(original.joins, moved.joins);
+            Assert.AreEqual(original.strength, moved.strength);
+            Assert.AreEqual(original.brightness, moved.brightness);
+            Assert.AreNotEqual(original.id, moved.id);
+            Assert.AreEqual(1, result.presets.Count);
+            CollectionAssert.IsEmpty(result.failed);
+        }
+
+        [Test]
+        public void 適用先が1つも見つからないプリセットは_移せない一覧に名前が出る()
+        {
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var (a, hairA, _) = MakeAvatar("A", _kit.MakeMesh("Hair"), _kit.MakeMesh("BodyA"), tex, tex);
+            var b = _kit.MakeRoot("B");
+            var source = a.AddComponent<ClickRecolor>();
+            MakePreset(source, tex, hairA.gameObject);
+
+            var result = CopyImporter.Apply(b, Export(source), ImportMode.Add);
+
+            Assert.AreEqual(0, b.GetComponent<ClickRecolor>().presetEdits.Count);
+            Assert.AreEqual(1, result.failed.Count);
+            Assert.AreEqual("服", result.failed[0].name);
+            Assert.AreEqual(AnchorFailure.TargetNotFound, result.failed[0].reason);
+        }
+
+        [Test]
+        public void 上書きで読み込むと_適用先が重なるプリセットの編集を置き換え_重ならない物は残す()
+        {
+            var hairMesh = _kit.MakeMesh("Hair");
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var bodyTex = _kit.MakeTextureAsset(Color.gray);
+            var bodyMesh = _kit.MakeMesh("Body");
+            var (a, hairA, _) = MakeAvatar("A", hairMesh, bodyMesh, tex, bodyTex);
+            var (b, hairB, bodyB) = MakeAvatar("B", hairMesh, bodyMesh, tex, bodyTex);
+            var source = a.AddComponent<ClickRecolor>();
+            MakePreset(source, tex, hairA.gameObject);
+            var target = b.AddComponent<ClickRecolor>();
+            var onHair = MakePreset(target, tex, hairB.gameObject);
+            var onBody = MakePreset(target, bodyTex, bodyB.gameObject);
+
+            CopyImporter.Apply(b, Export(source), ImportMode.ReplaceSameTexture);
+
+            Assert.AreEqual(2, target.presetEdits.Count);
+            Assert.IsFalse(target.presetEdits.Contains(onHair));
+            Assert.IsTrue(target.presetEdits.Contains(onBody));
+        }
+
+        [Test]
+        public void プリセットの編集はファイルに書いて読み直しても残る()
+        {
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var (a, hairA, _) = MakeAvatar("A", _kit.MakeMesh("Hair"), _kit.MakeMesh("Body"), tex, tex);
+            var source = a.AddComponent<ClickRecolor>();
+            MakePreset(source, tex, hairA.gameObject);
+
+            Assert.IsTrue(CopyFileIO.TryRead(CopyFileIO.Write(Export(source)), out var file, out _));
+
+            Assert.AreEqual(1, file.presets.Count);
+            Assert.AreEqual(new[] { "Hair" }, file.presets[0].targetPaths.ToArray());
+        }
+
+        [Test]
+        public void 書き出しの一覧には_適用先が残っているプリセットの編集だけが出る()
+        {
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var (a, hairA, _) = MakeAvatar("A", _kit.MakeMesh("Hair"), _kit.MakeMesh("Body"), tex, tex);
+            var source = a.AddComponent<ClickRecolor>();
+            var alive = MakePreset(source, tex, hairA.gameObject);
+            MakePreset(source, tex, new GameObject[] { null });
+
+            Assert.AreEqual(new[] { alive }, CopyExporter.ListPresetRows(source).ToArray());
+        }
 
         [Test]
         public void 同じ形の別アバターへ編集が移る()

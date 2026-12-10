@@ -17,6 +17,8 @@ namespace Nekoare.ClickRecolor.Editor.Copy
         TriangleOutOfRange,
         /// <summary>メッシュはあったが、そのスロットのマテリアルに編集できるテクスチャが無い</summary>
         TextureNotFound,
+        /// <summary>プリセットの適用先が、移す先に 1 つも無い</summary>
+        TargetNotFound,
     }
 
     /// <summary>
@@ -99,11 +101,11 @@ namespace Nekoare.ClickRecolor.Editor.Copy
         /// いちばん多い候補が並んだら、道筋がまったく同じものを選び、それも無ければ null（先頭の候補に付けない:
         /// 左右のピアスや同じ衣装 2 つで、似た別の場所に黙って付いてしまう）
         /// </summary>
-        private static Renderer PickByPath(string path, Transform targetRoot, List<Renderer> candidates)
+        private static T PickByPath<T>(string path, Transform targetRoot, List<T> candidates) where T : Component
         {
             var wanted = (path ?? "").Split('/');
             int best = 0;
-            var top = new List<(Renderer renderer, string path)>();
+            var top = new List<(T item, string path)>();
             foreach (var r in candidates)
             {
                 string candidatePath = PathOf(targetRoot, r.transform);
@@ -116,8 +118,8 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 }
                 top.Add((r, candidatePath));
             }
-            if (top.Count == 1) return top[0].renderer;
-            Renderer exact = null;
+            if (top.Count == 1) return top[0].item;
+            T exact = null;
             foreach (var (r, candidatePath) in top)
             {
                 if (candidatePath != path) continue;
@@ -125,6 +127,23 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 exact = r;
             }
             return exact;
+        }
+
+        /// <summary>
+        /// targetRoot の下で、名前が path の最後と同じ物から PickByPath と同じ決め方で 1 つ選ぶ（プリセットの適用先を移す先で探す）。
+        /// 決まらなければ null
+        /// </summary>
+        internal static GameObject FindByPath(Transform targetRoot, string path)
+        {
+            if (targetRoot == null || string.IsNullOrEmpty(path)) return null;
+            string last = path.Substring(path.LastIndexOf('/') + 1);
+            var candidates = new List<Transform>();
+            foreach (var t in targetRoot.GetComponentsInChildren<Transform>(true))
+            {
+                if (t != targetRoot && t.name == last) candidates.Add(t);
+            }
+            var found = PickByPath(path, targetRoot, candidates);
+            return found != null ? found.gameObject : null;
         }
 
         private static int CommonSuffix(string[] a, string[] b)

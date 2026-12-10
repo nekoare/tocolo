@@ -30,9 +30,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>
-        /// お手本に合わせるの ON/OFF。ON ではグラデーション・画像を入れるを切り（組み合わせない。値は残す）、
+        /// お手本に合わせるの ON/OFF。ON ではグラデーション・画像を入れるを切り（組み合わせない。値と ON だったかは残す）、
         /// 測り終えたお手本があればそのまま効かせる。まだお手本が無ければ、すぐ Scene で選べるようにする。
-        /// OFF では色の指定は未設定に戻る（お手本の指定は残し、ON に戻せば同じ色）
+        /// OFF では前に指定していた色に戻り（無ければ未設定）、切ったグラデーション・画像は ON に戻す（お手本の指定は残し、ON に戻せば同じ色）
         /// </summary>
         internal static void SetMatchMode(ClickRecolor component, RecolorEdit edit, bool on)
         {
@@ -44,8 +44,10 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 if (on)
                 {
                     if (e.gradientEnabled) e.gradientInitialized = true;
+                    e.gradientBeforeMatch = e.gradientEnabled;
                     e.gradientEnabled = false;
                     if (e.decalEnabled) e.decalInitialized = true;
+                    e.decalBeforeMatch = e.decalEnabled;
                     e.decalEnabled = false;
                     e.hasTarget = e.HasMatch;
                     if (e.hasTarget) e.confirmed = true;
@@ -54,6 +56,10 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 {
                     // 前に色を指定していれば（元の色と違う色が残っていれば）その色に戻す
                     e.hasTarget = e.targetColor != e.seedColor;
+                    e.gradientEnabled |= e.gradientBeforeMatch;
+                    e.decalEnabled |= e.decalBeforeMatch;
+                    e.gradientBeforeMatch = false;
+                    e.decalBeforeMatch = false;
                 }
             });
             EditorUtility.SetDirty(component);
@@ -252,7 +258,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
             EditorGUI.DrawRect(resultRect, resultColor);
 
-            var content = new GUIContent(Locales.Tr("Scene:Color:ResetButton"), Locales.Tr("Scene:Match:Reset"));
+            var content = ResetContent(Locales.Tr("Scene:Match:Reset"));
             if (GUI.Button(resetRect, content, EditorStyles.miniButton)) ResetMatchAdjust(component, edit);
         }
 

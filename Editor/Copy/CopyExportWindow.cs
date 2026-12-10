@@ -11,6 +11,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
     {
         private ClickRecolor _component;
         private readonly List<RecolorEdit> _rows = new List<RecolorEdit>();
+        private readonly List<RecolorPresetEdit> _presetRows = new List<RecolorPresetEdit>();
         private readonly HashSet<string> _unchecked = new HashSet<string>();
         private Vector2 _scroll;
 
@@ -34,10 +35,12 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             // 編集は Undo で List ごと入れ替わるので、描画のたびに引き直す（チェックは id で覚える）
             _rows.Clear();
             _rows.AddRange(CopyExporter.ListRows(_component));
+            _presetRows.Clear();
+            _presetRows.AddRange(CopyExporter.ListPresetRows(_component));
 
             EditorGUILayout.LabelField(Locales.Tr("Copy:Window:Lead"), EditorStyles.wordWrappedLabel);
             EditorGUILayout.Space(4);
-            if (_rows.Count == 0)
+            if (_rows.Count == 0 && _presetRows.Count == 0)
             {
                 EditorGUILayout.HelpBox(Locales.Tr("Copy:Window:NoRows"), MessageType.Info);
                 return;
@@ -49,6 +52,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 if (GUILayout.Button(Locales.Tr("Copy:Window:SelectNone"), EditorStyles.miniButton, GUILayout.ExpandWidth(false)))
                 {
                     foreach (var row in _rows) _unchecked.Add(row.id);
+                    foreach (var preset in _presetRows) _unchecked.Add(preset.id);
                 }
             }
             var avatarTextures = CopyExporter.CollectAvatarTextures(_component);
@@ -69,6 +73,14 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 if (next) _unchecked.Remove(row.id);
                 else _unchecked.Add(row.id);
             }
+            foreach (var preset in _presetRows)
+            {
+                bool on = !_unchecked.Contains(preset.id);
+                bool next = EditorGUILayout.ToggleLeft(Locales.Tr("Copy:Window:Preset", EditRowInfo.PresetName(preset)), on);
+                if (next == on) continue;
+                if (next) _unchecked.Remove(preset.id);
+                else _unchecked.Add(preset.id);
+            }
             EditorGUILayout.EndScrollView();
 
             if (flagged.Count > 0)
@@ -79,10 +91,11 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             }
             EditorGUILayout.LabelField(Locales.Tr("Copy:Window:ImageNote"), EditorStyles.wordWrappedMiniLabel);
             var selected = _rows.FindAll(r => !_unchecked.Contains(r.id));
-            using (new EditorGUI.DisabledScope(selected.Count == 0))
+            var selectedPresets = _presetRows.FindAll(p => !_unchecked.Contains(p.id));
+            using (new EditorGUI.DisabledScope(selected.Count == 0 && selectedPresets.Count == 0))
             {
                 // 保存先のダイアログは描画の外で開く（描画の途中でモーダルを開いてキャンセルすると、レイアウトのエラーになる）
-                if (GUILayout.Button(Locales.Tr("Copy:Window:Export"))) EditorApplication.delayCall += () => Export(selected);
+                if (GUILayout.Button(Locales.Tr("Copy:Window:Export"))) EditorApplication.delayCall += () => Export(selected, selectedPresets);
             }
         }
 
@@ -93,23 +106,23 @@ namespace Nekoare.ClickRecolor.Editor.Copy
 
         private string Label(RecolorEdit row)
         {
-            string name = string.IsNullOrEmpty(row.name) ? "(no name)" : row.name;
+            string name = EditRowInfo.DisplayName(row);
             if (EditGroups.IsWholeAvatarGroup(row)) return Locales.Tr("Copy:Window:Group", name);
             if (EditGroups.IsGrouped(row)) return Locales.Tr("Copy:Window:IslandGroup", name, EditGroups.Count(_component, row));
             return name;
         }
 
-        private void Export(List<RecolorEdit> selected)
+        private void Export(List<RecolorEdit> selected, List<RecolorPresetEdit> selectedPresets)
         {
             if (this == null || _component == null) return;
             string path = EditorUtility.SaveFilePanelInProject(
                 Locales.Tr("Copy:Window:SaveTitle"), _component.gameObject.name + ".tocolo", "json", "");
             if (string.IsNullOrEmpty(path)) return;
             var missingImages = new List<string>();
-            var file = CopyExporter.Build(_component, selected, missingImages);
+            var file = CopyExporter.Build(_component, selected, missingImages, selectedPresets);
             CopyExporter.WriteToPath(file, path);
             EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<Object>(path));
-            string message = Locales.Tr("Copy:Window:Done", file.edits.Count, path);
+            string message = Locales.Tr("Copy:Window:Done", file.edits.Count + file.presets.Count, path);
             if (missingImages.Count > 0)
             {
                 message += "\n\n" + Locales.Tr("Copy:Window:MissingImage");

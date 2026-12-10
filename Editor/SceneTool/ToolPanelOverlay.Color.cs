@@ -128,7 +128,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             // HSV／RGB のスライダー（切り替えはホイールの下の右端）
             DrawColorSliders(component, edit, target);
 
-            DrawRecentColors(component, edit, target);
+            if (!s_colorBarOpenShown) DrawRecentColors(component, edit, target);
 
             // 色を決める前は新しい色が仮の値（元の色）なので、自動調整の基準にしない
             // end（色 2 を編集中）なら自動調整・陰影の暗さ・強さは色 2 側の値（gradientDarkEndRatio / gradientStrength）を読み書きする
@@ -146,7 +146,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     EditorUtility.SetDirty(component);
                 }
                 // 陰影の暗さ・陰影の強調を初期値に戻す（不透明度は戻さない。ユーザー要望 2026-10-04）
-                var resetShading = new GUIContent(Locales.Tr("Scene:Color:ResetButton"), Locales.Tr("Scene:Color:ResetShadingTooltip"));
+                var resetShading = ResetContent(Locales.Tr("Scene:Color:ResetShadingTooltip"));
                 if (GUILayout.Button(resetShading, GUILayout.ExpandWidth(false))) ResetShading(component, edit, end);
             }
 
@@ -299,7 +299,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// ホイール・スライダー・最近の色の書き込み先（グラデーション ON で帯の▲を選んでいればその色、それ以外は色 1）。
         /// 選んだ▲は編集をまたいで覚えるので、この編集に無い途中の色なら色 1 にする
         /// </summary>
-        private static GradientTarget EditingTarget(RecolorEdit edit)
+        internal static GradientTarget EditingTarget(RecolorEdit edit)
         {
             if (edit == null || !edit.gradientEnabled) return GradientTarget.Start;
             var target = GradientTarget.FromValue(SessionState.GetInt(ColorEditTargetKey, 0));
@@ -308,10 +308,23 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             return target;
         }
 
+        /// <summary>
+        /// 今の対象の今選んでいる編集と、色の書き込み先を引き直し、色を入れられるか（入れられないならその理由）を返す。
+        /// 色バー・プリセットを作る窓が今の色を読み書きするときに使う。控えを使わず毎回引き直すのは、
+        /// 取り消しで編集の List ごと入れ替わり、描いたときの参照に書くと古い編集に書くため
+        /// </summary>
+        internal static ColorBarDestination ResolveEditingColor(out ClickRecolor component, out RecolorEdit edit, out GradientTarget target)
+        {
+            component = ToolSession.TryGetActiveRoot(out var root) ? root.GetComponent<ClickRecolor>() : null;
+            edit = component != null ? component.FindEdit(ToolSession.CurrentEditId) : null;
+            target = EditingTarget(edit);
+            return ColorBarDestination.Resolve(edit, target);
+        }
+
         private static void SelectEditingTarget(GradientTarget target) => SessionState.SetInt(ColorEditTargetKey, target.value);
 
         /// <summary>書き込み先の色（色 1・色 2・途中の色）</summary>
-        private static Color EditingColor(RecolorEdit edit, GradientTarget target)
+        internal static Color EditingColor(RecolorEdit edit, GradientTarget target)
         {
             int mid = target.MidIndex;
             if (mid >= 0) return edit.gradientMidStops[mid].color;
@@ -407,7 +420,26 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         private const float HexFieldWidth = 70f;
-        private const float ResetButtonWidth = 44f;
+        // リセットはアイコン 1 つなので、それが入る幅だけにして残りを見本の列に回す
+        private const float ResetButtonWidth = 24f;
+
+        /// <summary>
+        /// リセットのボタンの中身（組み込みの「元に戻す」矢印のアイコン。取れなければ文字）。
+        /// 記号の文字（↺ など）にしないのは、エディタの文字に無い記号だと豆腐になるため。
+        /// ［色を入れ替える］の更新アイコン（Refresh）は使わない: 同じ形だと押したときの意味を取り違える
+        /// </summary>
+        internal static GUIContent ResetContent(string tooltip)
+        {
+            if (s_resetIcon == null)
+            {
+                // IconContent は見つからないとエラーを出すので、無ければ null を返す FindTexture で引く
+                s_resetIcon = EditorGUIUtility.FindTexture(EditorGUIUtility.isProSkin ? "d_UndoHistory" : "UndoHistory")
+                    ?? EditorGUIUtility.FindTexture("UndoHistory");
+            }
+            return s_resetIcon != null ? new GUIContent(s_resetIcon, tooltip) : new GUIContent(Locales.Tr("Scene:Color:ResetButton"), tooltip);
+        }
+
+        private static Texture2D s_resetIcon;
         private const float RowGap = 4f;
 
         /// <summary>
@@ -455,13 +487,13 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 : edit.gradientEnabled ? edit.targetColor != edit.seedColor : edit.hasTarget;
             using (new EditorGUI.DisabledScope(!canReset))
             {
-                var content = new GUIContent(Locales.Tr("Scene:Color:ResetButton"), Locales.Tr("Scene:Color:ResetToOriginal"));
+                var content = ResetContent(Locales.Tr("Scene:Color:ResetToOriginal"));
                 if (GUI.Button(resetRect, content, EditorStyles.miniButton)) ResetEditingColor(component, edit, target);
             }
         }
 
         /// <summary>
-        /// 見本行のリセット（「元の色」の見本・［リセット］）。色 2・途中の色の編集中はその色を元の色に、グラデーション中の色 1 は色 1 を元の色にする
+        /// 見本行のリセット（「元の色」の見本・リセットのボタン）。色 2・途中の色の編集中はその色を元の色に、グラデーション中の色 1 は色 1 を元の色にする
         /// （どれもグラデーションと選択範囲は残す）。グラデーション OFF の色 1 は ResetToOriginal（色の指定の取り消し）
         /// </summary>
         internal static void ResetEditingColor(ClickRecolor component, RecolorEdit edit, GradientTarget target)
@@ -740,8 +772,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
 
         /// <summary>
-        /// 最近使った色 5 枠。押すとその色を新しい色（end なら終了色）にする。
-        /// 枠の数は常に 5（まだ無い枠は押せない空欄）。このイベント内で色が増えても部品の数が変わらないようにするため
+        /// 最近使った色の先頭の PanelCount 枠（色バーを閉じている間だけ出す。全部は色バーに並ぶ）。押すとその色を新しい色（end なら終了色）にする。
+        /// 枠の数は常に PanelCount（まだ無い枠は押せない空欄）。このイベント内で色が増えても部品の数が変わらないようにするため
         /// </summary>
         private static void DrawRecentColors(ClickRecolor component, RecolorEdit edit, GradientTarget target)
         {
@@ -749,7 +781,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             var recent = RecentColors.Get();
             using (new EditorGUILayout.HorizontalScope())
             {
-                for (int i = 0; i < RecentColors.Capacity; i++)
+                for (int i = 0; i < RecentColors.PanelCount; i++)
                 {
                     bool has = i < recent.Count;
                     Color color = has ? recent[i] : default;
@@ -790,7 +822,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>16 進入力・最近の色で色を決める。その場で最近の色に入れる。target の色を変える</summary>
-        private static void CommitColor(ClickRecolor component, RecolorEdit edit, Color color, GradientTarget target)
+        internal static void CommitColor(ClickRecolor component, RecolorEdit edit, Color color, GradientTarget target)
         {
             ApplyTargetColor(component, edit, color, target);
             s_pendingRecent = null;
@@ -838,7 +870,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// （以後は手動値を保ち、再計算は「暗部の明るさを自動調整」ボタンで行う）。連結（「アバター全体」・島の連結）なら連結の全編集に効かせる。
         /// 色 2・途中の色ならその色だけを変える（hasTarget と暗部の明るさの自動調整は「新しい色」のときだけ）
         /// </summary>
-        internal static void ApplyTargetColor(ClickRecolor component, RecolorEdit edit, Color newColor, GradientTarget target = default)
+        internal static void ApplyTargetColor(ClickRecolor component, RecolorEdit edit, Color newColor, GradientTarget target)
         {
             if (component == null || edit == null) return;
             Undo.RecordObject(component, "Tocolo: 色を変更");

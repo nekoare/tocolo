@@ -160,7 +160,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private static bool DrawToggleResetButton(bool shown, string tooltipKey)
         {
             if (!shown) return false;
-            var content = new GUIContent(Locales.Tr("Scene:Color:ResetButton"), Locales.Tr(tooltipKey));
+            var content = ResetContent(Locales.Tr(tooltipKey));
             return GUILayout.Button(content, EditorStyles.miniButton, GUILayout.ExpandWidth(false));
         }
 

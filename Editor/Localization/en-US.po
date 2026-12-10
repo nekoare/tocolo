@@ -91,7 +91,7 @@ msgid "Inspector:PreviewEnabled"
 msgstr "Show preview"
 
 msgid "Inspector:ApplyOnBuild"
-msgstr "Apply on build"
+msgstr "Apply on upload"
 
 msgid "Inspector:Export:PerTexture"
 msgstr "Export per texture"
@@ -146,6 +146,9 @@ msgstr "Part"
 
 msgid "Inspector:Edit:Mode:Color"
 msgstr "Col."
+
+msgid "Inspector:Edit:Preset"
+msgstr "Preset"
 
 msgid "Inspector:Edit:GroupCount"
 msgstr "({0} textures)"
@@ -282,6 +285,12 @@ msgstr "No edits yet"
 msgid "Scene:EditList:Unnamed"
 msgstr "Unnamed"
 
+msgid "Scene:EditList:PresetNameMore"
+msgstr "{0} + {1} more"
+
+msgid "Scene:EditList:PresetRemove"
+msgstr "Removes this preset edit"
+
 msgid "Scene:Exclude:DropHere"
 msgstr "Drop GameObjects here from the Hierarchy (registered per Renderer as not selectable)"
 
@@ -298,7 +307,7 @@ msgid "Scene:Exclude:NoRenderer"
 msgstr "The dropped GameObject has no Renderer"
 
 msgid "Inspector:ExcludedRenderers"
-msgstr "Non-selectable renderers"
+msgstr "Exclusions"
 
 msgid "Help:ExcludeList"
 msgstr "Renderers (GameObjects) listed here can no longer be picked in the Scene by clicking or by drag selection. Use it to keep parts you do not want to pick accidentally. It does not change the appearance: edits on a shared texture still show on them."
@@ -769,7 +778,7 @@ msgid "Scene:Color:Fill"
 msgstr "Fill"
 
 msgid "Help:Fill"
-msgstr "Toward the right, the texture details and shading are removed and the area is painted with the new color itself. 0 keeps the current look. With a gradient, each spot is painted with the color at that spot."
+msgstr "Toward the right, the texture details and shading are removed and the area is painted with Color 1 itself. 0 keeps the current look. With a gradient, each spot is painted with the color at that spot."
 
 msgid "Help:Gradient"
 msgstr "When on, a box appears in the Scene. The color changes from Color 1 at the bottom of the box to Color 2 at the top. Move the box to set the direction and range. Use the small window next to the panel to show or hide the box. Click a ▲ under the preview to edit that color with the wheel. Click an empty spot to add a middle color (up to 6). Drag a middle ▲ left or right to move it. Two colors at the same spot make a sharp change there. A middle color has only a color. Its shadow darkness, gamma, and opacity come from Color 1 and Color 2, so those are grayed out while a middle color is selected."
@@ -1010,7 +1019,7 @@ msgid "UpdateNotice:Close"
 msgstr "Close"
 
 msgid "UpdateNotice:ConsentMessage"
-msgstr "Tocolo can let you know here when a new version is released. If you turn it on, it reads the public version list (index.json) once a day. No information about your avatar, project, or PC is sent.\nYou can change this later from the menu \"Tools > Tocolo > 更新を確認する\"."
+msgstr "Tocolo can let you know here when a new version is released. If you turn it on, it reads the public version list (index.json) once a day. No information about your avatar, project, or PC is sent.\nYou can change this later from the menu \"Tools > Tocolo > 更新のお知らせ\"."
 
 msgid "UpdateNotice:ConsentAccept"
 msgstr "Turn on notifications"
@@ -1046,10 +1055,13 @@ msgid "Copy:Window:Export"
 msgstr "Create…"
 
 msgid "Copy:Window:NoRows"
-msgstr "There are no edits to put in a profile (only edits with a decided color can be included)."
+msgstr "There are no edits to put in a profile (edits with a decided color and presets can be included)."
 
 msgid "Copy:Window:Group"
 msgstr "{0} (whole avatar)"
+
+msgid "Copy:Window:Preset"
+msgstr "Preset \"{0}\""
 
 msgid "Copy:Window:IslandGroup"
 msgstr "{0} ({1} linked)"
@@ -1111,6 +1123,9 @@ msgstr "the mesh has a different number of faces"
 msgid "Copy:Import:Reason:TextureNotFound"
 msgstr "the material has no texture"
 
+msgid "Copy:Import:Reason:TargetNotFound"
+msgstr "the targets were not found"
+
 msgid "Copy:Import:Ok"
 msgstr "OK"
 
@@ -1127,7 +1142,13 @@ msgid "Inspector:Profile:Header"
 msgstr "Profile"
 
 msgid "Inspector:Profile:Hint"
-msgstr "To move it to another avatar, drop the file on the Scene edit panel."
+msgstr "To move it to another avatar, drop the file on this field in that avatar's Inspector, or on the Scene edit panel."
+
+msgid "Inspector:Profile:DropHere"
+msgstr "Drop a profile here to load it"
+
+msgid "Inspector:Profile:LoadFile"
+msgstr "Load from file"
 
 msgid "Copy:Window:AvatarTexture"
 msgstr "Avatar texture"
@@ -1137,3 +1158,288 @@ msgstr "[Add image] uses a texture that this avatar's materials use."
 
 msgid "Copy:Window:AvatarTextureWarning"
 msgstr "These edits use an avatar texture for [Add image]. Giving this profile to someone else distributes that texture (moving it between your own projects is fine):"
+
+msgid "Scene:Overlay:ColorBar"
+msgstr "Tocolo: Colors"
+
+msgid "Scene:Preset:HeadingLabel"
+msgstr "Preset"
+
+msgid "Scene:Preset:Range"
+msgstr "Meshes ({0}/{1})"
+
+msgid "Scene:Preset:RangeTooltip"
+msgstr "Meshes this preset is applied to. Unchecked meshes are skipped (the colors are split again when you check one back)"
+
+msgid "Scene:Preset:MeshToggleTooltip"
+msgstr "Uncheck to skip this mesh"
+
+msgid "Scene:Preset:MeshLastOne"
+msgstr "The last mesh cannot be removed"
+
+msgid "Scene:Preset:Strength"
+msgstr "Opacity"
+
+msgid "Scene:Preset:StrengthTooltip"
+msgstr "0 keeps the original colors, 1 goes all the way to the preset colors"
+
+msgid "Scene:Preset:Brightness"
+msgstr "Brightness"
+
+msgid "Scene:Preset:BrightnessTooltip"
+msgstr "Makes all preset colors brighter (right) or darker (left). The middle changes nothing"
+
+msgid "Scene:Preset:Saturation"
+msgstr "Saturation"
+
+msgid "Scene:Preset:SaturationTooltip"
+msgstr "Makes all preset colors more vivid (right) or duller (left). 1 changes nothing"
+
+msgid "Scene:Preset:Gamma"
+msgstr "Gamma"
+
+msgid "Scene:Preset:GammaTooltip"
+msgstr "Lifts (left) or lowers (right) the midtones. 1 changes nothing"
+
+msgid "Scene:Preset:ShadowDepth"
+msgstr "Shadow depth"
+
+msgid "Scene:Preset:ShadowDepthTooltip"
+msgstr "Makes the dark parts of each color darker (right) or lighter (left). 1 changes nothing"
+
+msgid "Scene:Preset:Reset"
+msgstr "Reset adjustments"
+
+msgid "Scene:Preset:ResetTooltip"
+msgstr "Puts every slider of this preset back to its default"
+
+msgid "Scene:Preset:ResetOneTooltip"
+msgstr "Back to the default ({0})"
+
+msgid "Scene:Preset:Merge"
+msgstr "Merge similar colors"
+
+msgid "Scene:Preset:MergeTooltip"
+msgstr "Colors closer than this become shades of the same color. 0 turns it off. Too high and everything becomes shades of one color. The next preset you apply uses this value too"
+
+msgid "Scene:Preset:Blur"
+msgstr "Blur color boundaries"
+
+msgid "Scene:Preset:BlurTooltip"
+msgstr "How smoothly two colors blend where one part splits into two (as a fraction of the texture width). 0 turns it off. The next preset you apply uses this value too"
+
+msgid "Scene:Preset:Join"
+msgstr "Make Same Color"
+
+msgid "Scene:Preset:JoinCancel"
+msgstr "Cancel"
+
+msgid "Scene:Preset:JoinTooltip"
+msgstr "Click two places in the Scene to give the first place the same color as the second (for parts that should match but got different colors)"
+
+msgid "Scene:Preset:JoinPickFrom"
+msgstr "Click the place to recolor (Esc to cancel)"
+
+msgid "Scene:Preset:JoinPickTo"
+msgstr "Click the place to match (Esc to cancel)"
+
+msgid "Scene:Preset:JoinInactive"
+msgstr "Not in effect"
+
+msgid "Scene:Preset:JoinRemoveTooltip"
+msgstr "Remove this pairing"
+
+msgid "Scene:Preset:JoinOutside"
+msgstr "Outside this preset's targets"
+
+msgid "Scene:Preset:JoinSame"
+msgstr "Already the same color"
+
+msgid "Scene:Panel:Hints"
+msgstr "Controls"
+
+msgid "Scene:Panel:ColorBar"
+msgstr "Color bar"
+
+msgid "Scene:ColorBar:DisabledNoEdit"
+msgstr "Click a part to select an edit, then pick a color here"
+
+msgid "Scene:ColorBar:DisabledMatch"
+msgstr "Colors can't be applied while \"Match a sample\" is on"
+
+msgid "Scene:ColorBar:AvatarColors"
+msgstr "Colors in use"
+
+msgid "Scene:ColorBar:AvatarColorsTooltip"
+msgstr "Colors your Tocolo edits use right now. Click one to put it into the selected edit. Use [Everywhere] or right-click to change that color everywhere at once"
+
+msgid "Scene:ColorBar:Empty"
+msgstr "None yet"
+
+msgid "Scene:ColorBar:SlotCount"
+msgstr "#{0} (used: {1})"
+
+msgid "Scene:ColorBar:MoreColors"
+msgstr "{0} more"
+
+msgid "Scene:ColorBar:Preset"
+msgstr "Presets"
+
+msgid "Scene:ColorBar:PresetTooltip"
+msgstr "Choose a preset. If targets are set, it is applied as soon as you choose it"
+
+msgid "Scene:ColorBar:FavoriteAdd"
+msgstr "Add this color to Favorites"
+
+msgid "Scene:ColorBar:FavoriteAlready"
+msgstr "In your favorites (click to remove)"
+
+msgid "Scene:ColorBar:Favorites"
+msgstr "★Favorites"
+
+msgid "Scene:ColorBar:FavoritesTooltip"
+msgstr "Show your favorite colors. Click one to use it for the current color"
+
+msgid "Scene:ColorBar:FavoritesEmpty"
+msgstr "None yet. Click ☆ to add the current color"
+
+msgid "Scene:ColorBar:FavoritesRemove"
+msgstr "Remove from Favorites"
+
+msgid "Scene:ColorBar:RemoveFromPreset"
+msgstr "Remove this color from the preset"
+
+msgid "Scene:ColorBar:SwapTooltip"
+msgstr "Swap colors\nShifts which color of this preset goes where, one step at a time. The swatches below rotate by the same amount"
+
+msgid "Scene:ColorBar:NewPresetTooltip"
+msgstr "New preset\nEmpties the targets. The colors already applied stay, and the next objects you drag get a separate preset"
+
+msgid "Scene:ColorBar:SwapEmptyPreset"
+msgstr "This preset has no colors"
+
+msgid "Scene:ColorBar:SwapNoRange"
+msgstr "Available once you drag in targets"
+
+msgid "Scene:ColorBar:SwapNoRenderer"
+msgstr "The targets have no Renderer with a texture"
+
+msgid "Scene:ColorBar:SwapFailed"
+msgstr "Couldn't read the colors, so the preset wasn't applied"
+
+msgid "Scene:ColorBar:RangeEmpty"
+msgstr "Drag targets here"
+
+msgid "Scene:ColorBar:RangeTooltip"
+msgstr "What the preset is applied to. Drag GameObjects from the Hierarchy onto this button to add them and apply the current preset. Click to open the list and remove items with ×"
+
+msgid "Scene:ColorBar:RangeButton"
+msgstr "Targets ({0})"
+
+msgid "Scene:ColorBar:RangeRemove"
+msgstr "Remove this from the targets. Its colors go back to the original"
+
+msgid "Scene:ColorBar:RangeAddHint"
+msgstr "To add, drag GameObjects from the Hierarchy onto the [Targets] button (the preset is applied when you drop them)"
+
+msgid "Scene:ColorBar:RangeListEmpty"
+msgstr "None yet"
+
+msgid "Scene:ColorBar:RangeClear"
+msgstr "Remove all"
+
+msgid "Scene:ColorBar:BulkStart"
+msgstr "Change this color everywhere"
+
+msgid "Scene:ColorBar:DestBulk"
+msgstr "Everywhere"
+
+msgid "Scene:ColorBar:DestBulkTooltip"
+msgstr "Every place using the outlined color changes to the color you press"
+
+msgid "Scene:ColorBar:BulkStop"
+msgstr "Stop changing everywhere"
+
+msgid "Scene:ColorBar:BulkPick"
+msgstr "Click this, then click one of the avatar colors to change everywhere that color is used at once"
+
+msgid "Scene:ColorBar:BulkPicking"
+msgstr "Click the color you want to change everywhere (click this again to cancel)"
+
+msgid "ColorSet:Picker:Builtin"
+msgstr "Built-in presets"
+
+msgid "ColorSet:Picker:Mine"
+msgstr "My presets"
+
+msgid "ColorSet:Picker:New"
+msgstr "Make a Preset"
+
+msgid "ColorSet:Picker:NewTooltip"
+msgstr "Pick colors to make a preset. You can also get suggestions from a color you chose"
+
+msgid "ColorSet:Picker:Edit"
+msgstr "Edit this preset"
+
+msgid "ColorSet:Maker:Title"
+msgstr "Make a Preset"
+
+msgid "ColorSet:Maker:Lock"
+msgstr "Lock (keep when suggesting)"
+
+msgid "ColorSet:Maker:Suggest"
+msgstr "Suggest"
+
+msgid "ColorSet:Maker:SuggestNoLock"
+msgstr "Suggestions are based on locked colors. Lock at least one color"
+
+msgid "ColorSet:Maker:SuggestAllLocked"
+msgstr "All colors are locked"
+
+msgid "ColorSet:Maker:NoSuggestion"
+msgstr "No matching combinations were found for this color"
+
+msgid "ColorSet:Maker:Save"
+msgstr "Save"
+
+msgid "ColorSet:Maker:SaveApply"
+msgstr "Save and Apply"
+
+msgid "ColorSet:Maker:NoRange"
+msgstr "Apply To is empty"
+
+msgid "ColorSet:Maker:Duplicate"
+msgstr "Two colors are the same. Change one of them"
+
+msgid "ColorSet:Maker:Saved"
+msgstr "Saved"
+
+msgid "ColorSet:Maker:PickTooltip"
+msgstr "#{0}\nClick to add it at the end. Drag it onto a color slot to replace that color"
+
+msgid "ColorSet:Maker:PickSame"
+msgstr "This color is already in the set. Drag it onto a color slot to replace that color"
+
+msgid "ColorSet:Maker:PickFull"
+msgstr "A set can have up to {0} colors. Drag it onto a color slot to replace that color"
+
+msgid "ColorSet:Picker:Delete"
+msgstr "Delete this preset"
+
+msgid "ColorSet:DeleteConfirm:Title"
+msgstr "Delete preset"
+
+msgid "ColorSet:DeleteConfirm:Message"
+msgstr "This preset will be deleted. A deleted preset cannot be restored."
+
+msgid "ColorSet:DeleteConfirm:Ok"
+msgstr "Delete"
+
+msgid "ColorSet:DeleteConfirm:Cancel"
+msgstr "Cancel"
+
+msgid "ColorSet:Picker:SetsFull"
+msgstr "You can keep up to 50 presets"
+
+msgid "ColorSet:Picker:SameExists"
+msgstr "The same preset already exists"

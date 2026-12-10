@@ -91,7 +91,7 @@ msgid "Inspector:PreviewEnabled"
 msgstr "미리보기 표시"
 
 msgid "Inspector:ApplyOnBuild"
-msgstr "빌드 시 적용"
+msgstr "업로드 시 반영"
 
 msgid "Inspector:Export:PerTexture"
 msgstr "텍스처별 내보내기"
@@ -146,6 +146,9 @@ msgstr "파츠"
 
 msgid "Inspector:Edit:Mode:Color"
 msgstr "색"
+
+msgid "Inspector:Edit:Preset"
+msgstr "프리셋"
 
 msgid "Inspector:Edit:GroupCount"
 msgstr "(텍스처 {0}개)"
@@ -282,6 +285,12 @@ msgstr "아직 편집이 없어요"
 msgid "Scene:EditList:Unnamed"
 msgstr "이름 없음"
 
+msgid "Scene:EditList:PresetNameMore"
+msgstr "{0} 외 {1}"
+
+msgid "Scene:EditList:PresetRemove"
+msgstr "이 프리셋 편집을 해제합니다"
+
 msgid "Scene:Exclude:DropHere"
 msgstr "Hierarchy에서 GameObject를 여기에 드롭(선택하지 않을 파츠로 등록, Renderer 단위)"
 
@@ -298,7 +307,7 @@ msgid "Scene:Exclude:NoRenderer"
 msgstr "드롭한 GameObject에 Renderer가 없어요"
 
 msgid "Inspector:ExcludedRenderers"
-msgstr "선택하지 않을 Renderer"
+msgstr "제외 목록"
 
 msgid "Help:ExcludeList"
 msgstr "여기에 등록한 Renderer(GameObject)는 Scene에서 클릭하거나 영역 선택으로 둘러싸도 선택되지 않아요. 실수로 선택하고 싶지 않은 파츠를 넣어 두는 용도이며, 겉모습에는 영향을 주지 않아요(공유 텍스처에 적용된 편집은 그대로 보여요)."
@@ -769,7 +778,7 @@ msgid "Scene:Color:Fill"
 msgstr "채우기"
 
 msgid "Help:Fill"
-msgstr "오른쪽으로 갈수록 텍스처의 묘사와 음영을 지우고 새 색 그대로 칠해요. 0이면 지금과 같아요. 그라데이션에서는 그 위치의 색으로 칠해요."
+msgstr "오른쪽으로 갈수록 텍스처의 묘사와 음영을 지우고 색 1 그대로 칠해요. 0이면 지금과 같아요. 그라데이션에서는 그 위치의 색으로 칠해요."
 
 msgid "Help:Gradient"
 msgstr "켜면 Scene에 박스가 나타나요. 박스의 아래쪽 끝에서 위쪽 끝으로 '색 1'에서 '색 2'로 변해요. 박스를 움직여 방향과 범위를 정해 주세요. 박스 표시는 패널 옆의 작은 창에서 바꿀 수 있어요. 미리보기 아래의 ▲를 누르면 그 색을 휠로 바꿀 수 있어요. 빈 곳을 누르면 중간 색을 추가할 수 있어요(6색까지). 중간 ▲는 좌우로 드래그해서 옮길 수 있어요. 같은 위치에 2색을 두면 그곳에서 색이 또렷하게 바뀌어요. 중간 색은 색만 가져요. 음영 어둡기·감마·불투명도는 색 1과 색 2로 정해지므로, 중간 색을 고른 동안에는 회색으로 표시돼요."
@@ -1010,7 +1019,7 @@ msgid "UpdateNotice:Close"
 msgstr "닫기"
 
 msgid "UpdateNotice:ConsentMessage"
-msgstr "새 버전이 나오면 여기에서 알려 드릴 수 있습니다. 사용하면 하루에 한 번 공개된 버전 목록(index.json)을 읽어 옵니다. 아바타·프로젝트·PC 정보는 보내지 않습니다.\n나중에 메뉴 \"Tools > Tocolo > 更新を確認する\"에서 변경할 수 있습니다."
+msgstr "새 버전이 나오면 여기에서 알려 드릴 수 있습니다. 사용하면 하루에 한 번 공개된 버전 목록(index.json)을 읽어 옵니다. 아바타·프로젝트·PC 정보는 보내지 않습니다.\n나중에 메뉴 \"Tools > Tocolo > 更新のお知らせ\"에서 변경할 수 있습니다."
 
 msgid "UpdateNotice:ConsentAccept"
 msgstr "알림 기능 사용"
@@ -1046,10 +1055,13 @@ msgid "Copy:Window:Export"
 msgstr "만들기…"
 
 msgid "Copy:Window:NoRows"
-msgstr "프로필에 넣을 수 있는 편집이 없습니다(색을 정한 편집만 넣을 수 있습니다)"
+msgstr "프로필에 넣을 수 있는 편집이 없습니다(색을 정한 편집과 프리셋을 넣을 수 있습니다)"
 
 msgid "Copy:Window:Group"
 msgstr "{0}(아바타 전체)"
+
+msgid "Copy:Window:Preset"
+msgstr "프리셋 \"{0}\""
 
 msgid "Copy:Window:IslandGroup"
 msgstr "{0}({1}개 연결)"
@@ -1111,6 +1123,9 @@ msgstr "메시의 면 수가 다름"
 msgid "Copy:Import:Reason:TextureNotFound"
 msgstr "머티리얼에 텍스처가 없음"
 
+msgid "Copy:Import:Reason:TargetNotFound"
+msgstr "적용 대상을 찾을 수 없음"
+
 msgid "Copy:Import:Ok"
 msgstr "확인"
 
@@ -1127,7 +1142,13 @@ msgid "Inspector:Profile:Header"
 msgstr "프로필"
 
 msgid "Inspector:Profile:Hint"
-msgstr "다른 아바타로 옮길 때는 만들어진 파일을 Scene 편집 패널에 드롭합니다"
+msgstr "다른 아바타로 옮길 때는 만들어진 파일을 옮길 아바타의 Inspector의 이 칸이나 Scene 편집 패널에 드롭합니다"
+
+msgid "Inspector:Profile:DropHere"
+msgstr "여기에 프로필을 드롭해 불러오기"
+
+msgid "Inspector:Profile:LoadFile"
+msgstr "파일에서 불러오기"
 
 msgid "Copy:Window:AvatarTexture"
 msgstr "아바타 텍스처"
@@ -1137,3 +1158,288 @@ msgstr "[이미지 넣기]에 이 아바타의 머티리얼이 사용하는 텍�
 
 msgid "Copy:Window:AvatarTextureWarning"
 msgstr "다음 편집은 [이미지 넣기]에 아바타의 텍스처를 쓰고 있습니다. 이 프로필을 다른 사람에게 주면 그 텍스처를 배포하게 됩니다(자신의 프로젝트끼리 옮기는 것은 문제없습니다):"
+
+msgid "Scene:Overlay:ColorBar"
+msgstr "Tocolo: 색"
+
+msgid "Scene:Preset:HeadingLabel"
+msgstr "프리셋"
+
+msgid "Scene:Preset:Range"
+msgstr "메시 ({0}/{1})"
+
+msgid "Scene:Preset:RangeTooltip"
+msgstr "이 프리셋을 적용할 메시입니다. 체크를 해제한 메시에는 적용하지 않습니다 (다시 체크하면 색을 다시 나눕니다)"
+
+msgid "Scene:Preset:MeshToggleTooltip"
+msgstr "체크를 해제하면 이 메시에는 적용하지 않습니다"
+
+msgid "Scene:Preset:MeshLastOne"
+msgstr "마지막 메시는 해제할 수 없습니다"
+
+msgid "Scene:Preset:Strength"
+msgstr "불투명도"
+
+msgid "Scene:Preset:StrengthTooltip"
+msgstr "0이면 원래 색, 1이면 프리셋 색까지 바꿉니다"
+
+msgid "Scene:Preset:Brightness"
+msgstr "밝기"
+
+msgid "Scene:Preset:BrightnessTooltip"
+msgstr "프리셋의 색을 모두 한꺼번에 밝게(오른쪽)/어둡게(왼쪽) 합니다. 가운데면 바꾸지 않습니다"
+
+msgid "Scene:Preset:Saturation"
+msgstr "채도"
+
+msgid "Scene:Preset:SaturationTooltip"
+msgstr "프리셋의 색을 모두 한꺼번에 선명하게(오른쪽)/칙칙하게(왼쪽) 합니다. 1이면 바꾸지 않습니다"
+
+msgid "Scene:Preset:Gamma"
+msgstr "감마"
+
+msgid "Scene:Preset:GammaTooltip"
+msgstr "중간 밝기를 올리거나(왼쪽) 내립니다(오른쪽). 1이면 바꾸지 않습니다"
+
+msgid "Scene:Preset:ShadowDepth"
+msgstr "음영의 어두움"
+
+msgid "Scene:Preset:ShadowDepthTooltip"
+msgstr "각 색의 어두운 곳을 더 어둡게(오른쪽)/밝게(왼쪽) 합니다. 1이면 바꾸지 않습니다"
+
+msgid "Scene:Preset:Reset"
+msgstr "조정을 초기값으로"
+
+msgid "Scene:Preset:ResetTooltip"
+msgstr "이 프리셋의 슬라이더를 모두 초기값으로 되돌립니다"
+
+msgid "Scene:Preset:ResetOneTooltip"
+msgstr "초기값({0})으로 되돌립니다"
+
+msgid "Scene:Preset:Merge"
+msgstr "비슷한 색 묶기"
+
+msgid "Scene:Preset:MergeTooltip"
+msgstr "색의 차이가 이 값보다 작은 색끼리 같은 색의 농담으로 만듭니다. 0이면 묶지 않습니다. 너무 크게 하면 전부 한 색의 농담이 됩니다. 다음에 적용할 때도 이 값을 사용합니다"
+
+msgid "Scene:Preset:Blur"
+msgstr "색 경계 흐리게"
+
+msgid "Scene:Preset:BlurTooltip"
+msgstr "한 파츠 안에서 두 색으로 나뉘는 곳을 얼마나 부드럽게 잇는지(텍스처 폭에 대한 비율). 0이면 흐리게 하지 않습니다. 다음에 적용할 때도 이 값을 사용합니다"
+
+msgid "Scene:Preset:Join"
+msgstr "같은 색으로"
+
+msgid "Scene:Preset:JoinCancel"
+msgstr "취소"
+
+msgid "Scene:Preset:JoinTooltip"
+msgstr "Scene에서 두 곳을 클릭하면 첫 번째 곳을 두 번째 곳과 같은 색으로 만듭니다 (같은 색이어야 할 파츠가 다른 색이 되었을 때)"
+
+msgid "Scene:Preset:JoinPickFrom"
+msgstr "색을 옮길 곳을 클릭하세요 (Esc로 취소)"
+
+msgid "Scene:Preset:JoinPickTo"
+msgstr "맞출 곳을 클릭하세요 (Esc로 취소)"
+
+msgid "Scene:Preset:JoinInactive"
+msgstr "적용되지 않음"
+
+msgid "Scene:Preset:JoinRemoveTooltip"
+msgstr "이 지정을 해제합니다"
+
+msgid "Scene:Preset:JoinOutside"
+msgstr "이 프리셋의 적용 대상 밖입니다"
+
+msgid "Scene:Preset:JoinSame"
+msgstr "이미 같은 색입니다"
+
+msgid "Scene:Panel:Hints"
+msgstr "조작"
+
+msgid "Scene:Panel:ColorBar"
+msgstr "색 바"
+
+msgid "Scene:ColorBar:DisabledNoEdit"
+msgstr "파츠를 클릭해 편집을 선택하면 여기의 색을 넣을 수 있습니다"
+
+msgid "Scene:ColorBar:DisabledMatch"
+msgstr "\"견본에 맞추기\" 중에는 색을 넣을 수 없습니다"
+
+msgid "Scene:ColorBar:AvatarColors"
+msgstr "사용 중인 색"
+
+msgid "Scene:ColorBar:AvatarColorsTooltip"
+msgstr "Tocolo 편집에서 지금 사용 중인 색입니다. 누르면 선택한 편집의 색이 됩니다. [한꺼번에] 또는 오른쪽 클릭으로 이 색을 한꺼번에 바꿀 수 있습니다"
+
+msgid "Scene:ColorBar:Empty"
+msgstr "아직 없습니다"
+
+msgid "Scene:ColorBar:SlotCount"
+msgstr "#{0} ({1}곳에서 사용)"
+
+msgid "Scene:ColorBar:MoreColors"
+msgstr "그 외 {0}색"
+
+msgid "Scene:ColorBar:Preset"
+msgstr "프리셋"
+
+msgid "Scene:ColorBar:PresetTooltip"
+msgstr "프리셋을 선택합니다. 적용 대상이 들어 있으면 선택한 시점에 적용합니다"
+
+msgid "Scene:ColorBar:FavoriteAdd"
+msgstr "이 색을 즐겨찾기에 추가합니다"
+
+msgid "Scene:ColorBar:FavoriteAlready"
+msgstr "즐겨찾기에 있습니다 (누르면 해제합니다)"
+
+msgid "Scene:ColorBar:Favorites"
+msgstr "★즐겨찾기"
+
+msgid "Scene:ColorBar:FavoritesTooltip"
+msgstr "즐겨찾기 색을 표시합니다. 누르면 현재 색에 들어갑니다"
+
+msgid "Scene:ColorBar:FavoritesEmpty"
+msgstr "아직 없습니다. ☆로 현재 색을 추가할 수 있습니다"
+
+msgid "Scene:ColorBar:FavoritesRemove"
+msgstr "즐겨찾기에서 해제"
+
+msgid "Scene:ColorBar:RemoveFromPreset"
+msgstr "이 색을 프리셋에서 삭제"
+
+msgid "Scene:ColorBar:SwapTooltip"
+msgstr "색 바꿔 넣기\n이 프리셋의 어떤 색을 어디에 넣을지 하나씩 밉니다. 아래 색 견본의 순서도 같은 만큼 돌아갑니다"
+
+msgid "Scene:ColorBar:NewPresetTooltip"
+msgstr "새 프리셋\n적용 대상을 비웁니다. 이미 넣은 색은 그대로 남고, 다음에 드래그한 오브젝트에는 별도의 프리셋으로 넣습니다"
+
+msgid "Scene:ColorBar:SwapEmptyPreset"
+msgstr "프리셋에 색이 없습니다"
+
+msgid "Scene:ColorBar:SwapNoRange"
+msgstr "적용 대상을 드래그하면 누를 수 있습니다"
+
+msgid "Scene:ColorBar:SwapNoRenderer"
+msgstr "적용 대상에 텍스처가 있는 Renderer가 없습니다"
+
+msgid "Scene:ColorBar:SwapFailed"
+msgstr "색을 읽지 못해 배색을 바꾸지 못했습니다"
+
+msgid "Scene:ColorBar:RangeEmpty"
+msgstr "적용 대상을 드래그"
+
+msgid "Scene:ColorBar:RangeTooltip"
+msgstr "프리셋을 적용할 대상입니다. Hierarchy에서 GameObject를 이 버튼으로 드래그하면 추가하고 지금 프리셋을 적용합니다. 누르면 목록이 열리고 ×로 뺄 수 있습니다"
+
+msgid "Scene:ColorBar:RangeButton"
+msgstr "적용 대상 ({0})"
+
+msgid "Scene:ColorBar:RangeRemove"
+msgstr "이 오브젝트를 적용 대상에서 제외합니다. 제외한 오브젝트의 색은 원래대로 돌아갑니다"
+
+msgid "Scene:ColorBar:RangeAddHint"
+msgstr "추가하려면 Hierarchy에서 GameObject를 [적용 대상] 버튼으로 드래그합니다(놓은 시점에 적용합니다)"
+
+msgid "Scene:ColorBar:RangeListEmpty"
+msgstr "아직 없습니다"
+
+msgid "Scene:ColorBar:RangeClear"
+msgstr "모두 제외"
+
+msgid "Scene:ColorBar:BulkStart"
+msgstr "이 색을 한꺼번에 바꾸기"
+
+msgid "Scene:ColorBar:DestBulk"
+msgstr "한꺼번에"
+
+msgid "Scene:ColorBar:DestBulkTooltip"
+msgstr "테두리가 있는 색을 쓰는 곳이 누른 색으로 한꺼번에 바뀝니다"
+
+msgid "Scene:ColorBar:BulkStop"
+msgstr "한꺼번에 바꾸기를 그만둡니다"
+
+msgid "Scene:ColorBar:BulkPick"
+msgstr "누른 뒤 아바타 색을 누르면 그 색을 쓰는 곳을 한꺼번에 바꿀 수 있습니다"
+
+msgid "Scene:ColorBar:BulkPicking"
+msgstr "한꺼번에 바꿀 색을 누르세요(다시 누르면 취소합니다)"
+
+msgid "ColorSet:Picker:Builtin"
+msgstr "기본 프리셋"
+
+msgid "ColorSet:Picker:Mine"
+msgstr "내 프리셋"
+
+msgid "ColorSet:Picker:New"
+msgstr "프리셋 만들기"
+
+msgid "ColorSet:Picker:NewTooltip"
+msgstr "색을 골라 프리셋을 만듭니다. 정한 색으로 추천도 받을 수 있습니다"
+
+msgid "ColorSet:Picker:Edit"
+msgstr "이 프리셋 편집"
+
+msgid "ColorSet:Maker:Title"
+msgstr "프리셋 만들기"
+
+msgid "ColorSet:Maker:Lock"
+msgstr "고정 (추천 시 바꾸지 않음)"
+
+msgid "ColorSet:Maker:Suggest"
+msgstr "추천 받기"
+
+msgid "ColorSet:Maker:SuggestNoLock"
+msgstr "고정한 색을 기준으로 추천합니다. 색을 하나 이상 고정하세요"
+
+msgid "ColorSet:Maker:SuggestAllLocked"
+msgstr "모든 색이 고정되어 있습니다"
+
+msgid "ColorSet:Maker:NoSuggestion"
+msgstr "이 색에 맞는 조합을 찾지 못했습니다"
+
+msgid "ColorSet:Maker:Save"
+msgstr "저장"
+
+msgid "ColorSet:Maker:SaveApply"
+msgstr "저장하고 적용"
+
+msgid "ColorSet:Maker:NoRange"
+msgstr "적용 대상이 비어 있습니다"
+
+msgid "ColorSet:Maker:Duplicate"
+msgstr "같은 색이 두 개 있습니다. 하나를 바꿔 주세요"
+
+msgid "ColorSet:Maker:Saved"
+msgstr "저장했습니다"
+
+msgid "ColorSet:Maker:PickTooltip"
+msgstr "#{0}\n누르면 끝에 추가해요. 색 칸으로 드래그하면 그 칸의 색을 바꿔요"
+
+msgid "ColorSet:Maker:PickSame"
+msgstr "이미 있는 색이에요. 색 칸으로 드래그하면 바꿀 수 있어요"
+
+msgid "ColorSet:Maker:PickFull"
+msgstr "색은 {0}개까지예요. 색 칸으로 드래그하면 바꿀 수 있어요"
+
+msgid "ColorSet:Picker:Delete"
+msgstr "이 프리셋 삭제"
+
+msgid "ColorSet:DeleteConfirm:Title"
+msgstr "프리셋 삭제"
+
+msgid "ColorSet:DeleteConfirm:Message"
+msgstr "이 프리셋을 삭제합니다. 삭제한 프리셋은 되돌릴 수 없습니다."
+
+msgid "ColorSet:DeleteConfirm:Ok"
+msgstr "삭제"
+
+msgid "ColorSet:DeleteConfirm:Cancel"
+msgstr "취소"
+
+msgid "ColorSet:Picker:SetsFull"
+msgstr "프리셋은 50개까지입니다"
+
+msgid "ColorSet:Picker:SameExists"
+msgstr "같은 프리셋이 이미 있습니다"

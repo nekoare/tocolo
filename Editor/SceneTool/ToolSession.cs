@@ -145,6 +145,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 // お手本選びは選んだ時点の編集に掛けるものなので、編集を切り替えたらやめる（別の編集を黙ってお手本に合わせるに変えない）
                 if ((value ?? "") != SessionState.GetString(KeyCurrentEdit, "")) MatchPickActive = false;
+                // パネルに出すのは普通の編集かプリセットの編集のどちらか 1 つ
+                if (value != null) CurrentPresetId = null;
                 SessionState.SetString(KeyCurrentEdit, value ?? "");
                 PublishHighlight();
             }
@@ -220,6 +222,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     s_brush = BrushMode.None;
                     s_matchPickActive = false;
                     s_tipPickActive = false;
+                    StopPresetJoin();
                 }
                 if (!value) Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
             }
@@ -243,6 +246,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     s_brush = BrushMode.None;
                     s_eyedropperActive = false;
                     s_tipPickActive = false;
+                    StopPresetJoin();
                 }
                 if (!value) Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
             }
@@ -266,24 +270,103 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     s_brush = BrushMode.None;
                     s_eyedropperActive = false;
                     s_matchPickActive = false;
+                    StopPresetJoin();
                 }
                 if (!value) Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
             }
         }
 
+        private static bool s_presetJoinActive;
+
         /// <summary>
-        /// オーバーレイ（パネル・案内）が受けた Esc で、次のクリックの意味を変える道具（スポイト・お手本選び・長さ選び・なぞる道具）を置く。置いたら true。
+        /// プリセットの「同じ色にする」を Scene で選んでいる最中か（ON の間、Scene のクリックで「移す所」→「合わせる先」の順に選ぶ。2 つ選んだら OFF）。
+        /// ツール終了・Esc で消える。スポイト・お手本選び・長さ選び・筆とは同時に持たない（どれも次のクリックの意味を変えるため）
+        /// </summary>
+        public static bool PresetJoinActive
+        {
+            get => s_presetJoinActive;
+            set
+            {
+                if (s_presetJoinActive == value) return;
+                s_presetJoinActive = value;
+                PresetJoinFromSeed = -1;
+                if (value)
+                {
+                    s_brush = BrushMode.None;
+                    s_eyedropperActive = false;
+                    s_matchPickActive = false;
+                    s_tipPickActive = false;
+                }
+                if (!value) Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            }
+        }
+
+        /// <summary>「同じ色にする」で 1 つ目に選んだ「移す所」の種の番号（まだなら -1）</summary>
+        internal static int PresetJoinFromSeed = -1;
+
+        /// <summary>「同じ色にする」を始めたプリセットの編集の id（選び中に別のプリセットへ切り替えたら、選んだ種の番号が別の編集の物になるのでやめる）</summary>
+        internal static string PresetJoinPresetId;
+
+        // ほかの道具の setter から呼ぶ（カーソルはその道具が出すので戻さない）
+        private static void StopPresetJoin()
+        {
+            s_presetJoinActive = false;
+            PresetJoinFromSeed = -1;
+        }
+
+        /// <summary>
+        /// 色バーで「まとめて変える」色の 16 進（"RRGGBB"）。していないときは null。入っている間、色バーの色見本を押すと、
+        /// この色を使っている所がまとめて変わる。ツール終了・Esc で消える。
+        /// スポイトなどの道具とは別に持つ（Scene のクリックの意味は変えないので、道具を持ってもやめない）
+        /// </summary>
+        internal static string BulkColorHex { get; set; }
+
+        /// <summary>
+        /// 色バーのプリセットを当てる適用先（Hierarchy からドラッグした GameObject）。対象を変えると空にする。
+        /// コンポーネントに保存しない: 当てた適用先はプリセットの編集が覚えるので、ここは次に当てる先の入力欄にすぎない
+        /// </summary>
+        internal static readonly List<GameObject> PresetTargets = new List<GameObject>();
+
+        /// <summary>
+        /// 適用先に最後に当てたプリセットの編集の id。適用先を一覧で変えてから当てたとき、この編集を新しい適用先に差し替える。
+        /// 適用先を空にしたら忘れる（次に入れた物は別の編集として足す）
+        /// </summary>
+        internal static string PresetEditId;
+
+        /// <summary>
+        /// パネルで調整しているプリセットの編集の id（編集一覧の行を押して選ぶ）。普通の編集を選ぶと外れる。
+        /// SessionState に置かないのは、ドメインリロード後に選び直す手間が小さく、古い id が残って何も出ないよりよいため
+        /// </summary>
+        internal static string CurrentPresetId
+        {
+            get => s_currentPresetId;
+            set
+            {
+                if (s_currentPresetId == value) return;
+                s_currentPresetId = value;
+                // 「同じ色にする」の選び中に別のプリセットへ移ったら、選んだ種の番号が前の編集の物なのでやめる
+                if (PresetJoinActive && PresetJoinPresetId != value) PresetJoinActive = false;
+            }
+        }
+
+        private static string s_currentPresetId;
+
+        /// <summary>
+        /// オーバーレイ（パネル・案内）が受けた Esc で、次のクリックの意味を変える道具（スポイト・お手本選び・長さ選び・なぞる道具・プリセットの「同じ色にする」）を置き、
+        /// 色バーの「まとめて変える」をやめる。どれかをやめたら true。
         /// オーバーレイのボタンを押すとキー入力の受け先がオーバーレイに移り、Scene を一度クリックするまで Esc が Scene 側（RecolorSceneTool）に届かないので、ここでも受ける
         /// </summary>
         internal static bool DropPickToolsOnEscape(Event e)
         {
             if (e.type != EventType.KeyDown || e.keyCode != KeyCode.Escape) return false;
-            if (!s_eyedropperActive && !s_matchPickActive && !s_tipPickActive && s_brush == BrushMode.None) return false;
+            if (!s_eyedropperActive && !s_matchPickActive && !s_tipPickActive && !s_presetJoinActive && s_brush == BrushMode.None && BulkColorHex == null) return false;
             e.Use();
             EyedropperActive = false;
             MatchPickActive = false;
             TipPickActive = false;
+            PresetJoinActive = false;
             Brush = BrushMode.None;
+            BulkColorHex = null;
             SceneView.RepaintAll();
             return true;
         }
@@ -306,6 +389,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     EyedropperActive = false;
                     MatchPickActive = false;
                     TipPickActive = false;
+                    PresetJoinActive = false;
                 }
             }
         }
@@ -465,6 +549,10 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             return root != null;
         }
 
+        /// <summary>
+        /// 全部の状態を消す（テストの後片付け用）。ツールの終了には使わない: 終了しても対象やプリセットの適用先は残し、
+        /// 次に始めたときに続けられるようにしている（終了時に消す物は RecolorSceneTool.OnWillBeDeactivated が選ぶ）
+        /// </summary>
         public static void Clear()
         {
             SessionState.EraseBool(KeyCrossTexture);
@@ -488,8 +576,13 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             EyedropperActive = false;
             MatchPickActive = false;
             TipPickActive = false;
+            PresetJoinActive = false;
             Brush = BrushMode.None;
             BrushSizePreview = false;
+            BulkColorHex = null;
+            PresetTargets.Clear();
+            PresetEditId = null;
+            CurrentPresetId = null;
             HideHighlight();
         }
     }

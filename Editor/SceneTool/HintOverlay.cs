@@ -6,14 +6,42 @@ using UnityEngine;
 namespace Nekoare.ClickRecolor.Editor.SceneTool
 {
     /// <summary>
-    /// 操作の案内（Shift／Ctrl／矩形）と終了ボタン。Scene の右下に固定して置く。
-    /// 表示の切り替えと位置合わせは RecolorSceneTool が行う
+    /// 操作の案内（Shift／Ctrl／矩形）と終了ボタン。出すかどうかはパネルの［操作］（IsOpen）とツールの状態で決め（SyncDisplayed）、
+    /// 置き場所は RecolorSceneTool が決める（最初は Scene の右下、動かしたらその位置を覚える）
     /// </summary>
     [Overlay(typeof(SceneView), Id, "Tocolo: 操作")]
     internal sealed class HintOverlay : IMGUIOverlay
     {
         public const string Id = "ClickRecolor/Hints";
         public const float Width = 260f;
+        private const string OpenKey = "ClickRecolor.HintOpen";
+        private static bool? s_open;
+
+        /// <summary>「操作」を出しているか（PC 単位で覚える。既定は出した状態）。パネルの［操作］で切り替える</summary>
+        internal static bool IsOpen
+        {
+            get
+            {
+                if (!s_open.HasValue) s_open = EditorPrefs.GetBool(OpenKey, true);
+                return s_open.Value;
+            }
+            set
+            {
+                if (IsOpen == value) return;
+                s_open = value;
+                EditorPrefs.SetBool(OpenKey, value);
+                SceneView.RepaintAll();
+            }
+        }
+
+        /// <summary>ツールを使っていて開いている間だけ出す。出しているかを返す（RecolorSceneTool の Layout で毎回呼ぶ。変わったときだけ書く）</summary>
+        internal static bool SyncDisplayed(SceneView view)
+        {
+            if (view == null || !view.TryGetOverlay(Id, out Overlay overlay)) return false;
+            bool want = RecolorSceneTool.IsActive && IsOpen;
+            if (overlay.displayed != want) overlay.displayed = want;
+            return want;
+        }
         /// <summary>直近の Repaint で測った中身の高さ（px）。RecolorSceneTool が右下に置くときの高さに使う。0 なら未測定</summary>
         internal static float LastContentHeight;
         /// <summary>直近の Repaint での表示幅（倍率込み）。0 なら未測定（基準幅 Width を使う）</summary>
@@ -31,7 +59,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         {
             EditorApplication.delayCall += () =>
             {
-                displayed = RecolorSceneTool.IsActive;
+                displayed = RecolorSceneTool.IsActive && IsOpen;
                 OverlayTitle.Bind(this, "Scene:Overlay:Hints");
             };
             OverlayScaler.ClearUnitySizeOverride(this);

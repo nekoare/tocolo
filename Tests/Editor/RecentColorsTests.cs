@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Nekoare.ClickRecolor.Editor.SceneTool;
 using NUnit.Framework;
 using UnityEditor;
@@ -27,17 +28,36 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
-        public void 最大5色で_古い色から押し出される()
+        public void 最大12色で_古い色から押し出される()
         {
-            var colors = new[] { Color.red, Color.green, Color.blue, Color.yellow, Color.cyan, Color.magenta };
+            var colors = new List<Color>();
+            for (int i = 0; i < 13; i++) colors.Add(new Color32((byte)(i * 10), 0, 200, 255));
             foreach (var c in colors) RecentColors.Push(c);
 
             var list = RecentColors.Get();
 
+            Assert.That(list.Count, Is.EqualTo(12));
+            Assert.That(list[0], Is.EqualTo(colors[12])); // 最後に使った色が先頭
+            Assert.That(list[11], Is.EqualTo(colors[1]));
+            Assert.That(list, Has.No.Member(colors[0])); // 最初の色は押し出される
+        }
+
+        [Test]
+        public void 色が5つで保存されたデータを読めて_続けて6色目を足せる()
+        {
+            EditorUserSettings.SetConfigValue(RecentColors.ConfigKey, "#FF0000,#00FF00,#0000FF,#FFFF00,#00FFFF");
+
+            var list = RecentColors.Get();
             Assert.That(list.Count, Is.EqualTo(5));
-            Assert.That(list[0], Is.EqualTo(Color.magenta)); // 最後に使った色が先頭
-            Assert.That(list[4], Is.EqualTo(Color.green));   // 最初の赤は押し出される
-            Assert.That(list, Has.No.Member(Color.red));
+            Assert.That(list[0], Is.EqualTo(Color.red));
+            Assert.That(list[4], Is.EqualTo(Color.cyan));
+
+            RecentColors.Push(Color.magenta);
+
+            list = RecentColors.Get();
+            Assert.That(list.Count, Is.EqualTo(6));
+            Assert.That(list[0], Is.EqualTo(Color.magenta));
+            Assert.That(list[5], Is.EqualTo(Color.cyan));
         }
 
         [Test]
@@ -81,14 +101,5 @@ namespace Nekoare.ClickRecolor.Tests
             Assert.That(parsed[1], Is.EqualTo(Color.green));
         }
 
-        [Test]
-        public void Clear_で空になる()
-        {
-            RecentColors.Push(Color.red);
-
-            RecentColors.Clear();
-
-            Assert.That(RecentColors.Get(), Is.Empty);
-        }
     }
 }

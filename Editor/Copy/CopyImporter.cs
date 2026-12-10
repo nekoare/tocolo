@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Nekoare.ClickRecolor.Editor.Pipeline;
+using Nekoare.ClickRecolor.Editor.Preset;
 using Nekoare.ClickRecolor.Editor.SceneTool;
 using UnityEditor;
 using UnityEngine;
@@ -18,6 +19,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
     internal sealed class ImportResult
     {
         public readonly List<RecolorEdit> edits = new List<RecolorEdit>();
+        public readonly List<RecolorPresetEdit> presets = new List<RecolorPresetEdit>();
         public readonly List<(string name, AnchorFailure reason)> failed = new List<(string name, AnchorFailure reason)>();
         /// <summary>足した種（Ctrl＋クリック）の一部を移せなかった編集の名前</summary>
         public readonly List<string> partial = new List<string>();
@@ -54,17 +56,25 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             if (component.edits == null) component.edits = new List<RecolorEdit>();
 
             var planned = Plan(file, targetRoot.transform, result);
+            var plannedPresets = PlanPresets(file, targetRoot.transform, result);
             // 画像は資産を作るので RecordObject より前に（作った画像ファイルは Undo では消えない）
             foreach (var p in planned)
             {
                 if (string.IsNullOrEmpty(p.entry.imageKey)) continue;
                 var image = file.images.Find(i => i.key == p.entry.imageKey);
                 p.edit.decalTexture = CopiedImageStore.GetOrCreate(image);
-                if (p.edit.decalTexture == null) result.missingImages.Add(p.edit.name);
+                if (p.edit.decalTexture == null) result.missingImages.Add(EditRowInfo.DisplayName(p.edit));
             }
 
             Undo.RecordObject(component, "Tocolo: プロファイルを読み込む");
             var existing = new List<RecolorEdit>(component.edits);
+            if (component.presetEdits == null) component.presetEdits = new List<RecolorPresetEdit>();
+            var existingPresets = new List<RecolorPresetEdit>(component.presetEdits);
+            foreach (var preset in plannedPresets)
+            {
+                component.presetEdits.Add(preset);
+                result.presets.Add(preset);
+            }
 
             var islandGroups = new Dictionary<string, List<RecolorEdit>>();
             foreach (var p in planned)
@@ -90,7 +100,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 p.edit.hasSeedOklab = false;
                 p.edit.seedOklab = default;
                 EditGroups.Link(component, p.edit);
-                result.regrouped.Add(p.edit.name);
+                result.regrouped.Add(EditRowInfo.DisplayName(p.edit));
             }
 
             if (mode == ImportMode.ReplaceSameTexture)
@@ -98,6 +108,11 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 var textures = new HashSet<Texture2D>();
                 foreach (var p in planned) if (p.edit.sourceTexture != null) textures.Add(p.edit.sourceTexture);
                 RemoveSameTexture(component, existing, textures);
+                // プリセットの編集は適用先で比べる（テクスチャで比べると、同じ素体の別の服に当てたプリセットまで消える）
+                foreach (var old in existingPresets)
+                {
+                    if (old != null && plannedPresets.Exists(p => PresetApply.Overlaps(p.targets, old.targets))) component.presetEdits.Remove(old);
+                }
             }
 
             EditorUtility.SetDirty(component);
@@ -118,6 +133,62 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 if (EditGroups.IsGrouped(e)) EditGroups.RemoveMember(component, e);
                 else component.edits.Remove(e);
             }
+        }
+
+        /// <summary>
+        /// ファイルのプリセットの編集を、移す先の物に付け直して作る。適用先が 1 つも見つからない・適用先にテクスチャが無い物は result.failed に入れて作らない。
+        /// 種と枠はそのまま使う（当て直すと、移す先のテクスチャで色の分け方や「同じ色にする」の組が変わることがある）
+        /// </summary>
+        private static List<RecolorPresetEdit> PlanPresets(CopyFile file, Transform targetRoot, ImportResult result)
+        {
+            var planned = new List<RecolorPresetEdit>();
+            if (file.presets == null) return planned;
+            foreach (var entry in file.presets)
+            {
+                if (entry == null || string.IsNullOrEmpty(entry.presetJson)) continue;
+                RecolorPresetEdit preset;
+                try
+                {
+                    preset = CopyFileIO.PresetFromJson(entry.presetJson);
+                }
+                catch (ArgumentException)
+                {
+                    continue;
+                }
+                foreach (var path in entry.targetPaths)
+                {
+                    var found = CopyAnchor.FindByPath(targetRoot, path);
+                    if (found != null && !preset.targets.Contains(found)) preset.targets.Add(found);
+                }
+                if (preset.targets.Count == 0)
+                {
+                    result.failed.Add((preset.name, AnchorFailure.TargetNotFound));
+                    continue;
+                }
+                preset.excludedRenderers = FindRenderers(targetRoot, entry.excludedPaths);
+                preset.offRenderers = FindRenderers(targetRoot, entry.offPaths);
+                preset.textures = PresetApply.MainTextures(PresetCarriers.RangeRenderers(preset));
+                if (preset.textures.Count == 0)
+                {
+                    result.failed.Add((preset.name, AnchorFailure.TextureNotFound));
+                    continue;
+                }
+                planned.Add(preset);
+            }
+            return planned;
+        }
+
+        private static List<Renderer> FindRenderers(Transform targetRoot, List<string> paths)
+        {
+            var result = new List<Renderer>();
+            if (paths == null) return result;
+            foreach (var path in paths)
+            {
+                var found = CopyAnchor.FindByPath(targetRoot, path);
+                var renderer = found != null ? found.GetComponent<Renderer>() : null;
+                if (renderer != null && !result.Contains(renderer)) result.Add(renderer);
+            }
+            return result;
         }
 
         private static List<Planned> Plan(CopyFile file, Transform targetRoot, ImportResult result)
@@ -161,7 +232,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                     }
                     edit.extraSeeds.Add(new RecolorSeed { renderer = r, submesh = anchor.submesh, triangle = anchor.triangle, uv = anchor.uv });
                 }
-                if (partial) result.partial.Add(edit.name);
+                if (partial) result.partial.Add(EditRowInfo.DisplayName(edit));
 
                 var basisRenderer = renderer;
                 if (entry.basis != null && CopyAnchor.ResolveRenderer(entry.basis, targetRoot, out var b) == AnchorFailure.None) basisRenderer = b;

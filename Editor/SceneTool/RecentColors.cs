@@ -6,13 +6,15 @@ using UnityEngine;
 namespace Nekoare.ClickRecolor.Editor.SceneTool
 {
     /// <summary>
-    /// 最近使った色（最大 5 色、新しい順）。プロジェクト単位で EditorUserSettings に "#RRGGBB,#RRGGBB,..." で保存する。
+    /// 最近使った色（最大 12 色、新しい順）。プロジェクト単位で EditorUserSettings に "#RRGGBB,#RRGGBB,..." で保存する。
     /// 色は 16 進（8bit）に丸めて保存するので、同じ 16 進になる色は同じ色として扱う
     /// </summary>
     internal static class RecentColors
     {
         internal const string ConfigKey = "ClickRecolor.RecentColors";
-        internal const int Capacity = 5;
+        internal const int Capacity = 12;
+        /// <summary>色パネルの中の行に出す数。バーの 12 色を全部出すとパネルの幅に収まらない</summary>
+        internal const int PanelCount = 5;
 
         // 毎イベント描画から呼ばれるので、保存文字列が変わったときだけ読み直す
         private static string s_cachedRaw;
@@ -29,7 +31,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             return s_cached;
         }
 
-        /// <summary>色を先頭に入れる。同じ色が既にあれば先頭へ移し、5 色を超えた分は古い方から捨てる</summary>
+        /// <summary>色を先頭に入れる。同じ色が既にあれば先頭へ移し、上限を超えた分は古い方から捨てる</summary>
         internal static void Push(Color color)
         {
             string hex = ToHex(color);
@@ -46,7 +48,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             EditorUserSettings.SetConfigValue(ConfigKey, string.Empty);
         }
 
-        /// <summary>"#RRGGBB,#RRGGBB,..." を色の一覧にする。読めない項目は飛ばし、最大 5 色まで</summary>
+        /// <summary>"#RRGGBB,#RRGGBB,..." を色の一覧にする。読めない項目は飛ばし、上限（Capacity）まで</summary>
         internal static List<Color> Parse(string raw)
         {
             var list = new List<Color>();

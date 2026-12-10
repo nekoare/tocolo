@@ -94,6 +94,23 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             public Stats stats;
             /// <summary>「元のグラデーションを打ち消す」の帯ごとの統計（OFF・作れないときは null）</summary>
             public BandStats bands;
+            /// <summary>
+            /// プリセットの編集の枠の地図（PresetLabels。MaskCache 所有）。あれば mask は null で、色は ApplyOffset で地図から一度に変え、マスクの書き出しのときだけ枠 slot を取り出す。
+            /// 同じ編集の部分はみな同じ地図を指す
+            /// </summary>
+            public RenderTexture labels;
+            /// <summary>labels から取り出す枠の番号（preset.slotColors の添字）</summary>
+            public int slot;
+
+            /// <summary>この部分の RT（地図を持つなら地図、無ければマスク）がまだ中身を持っているか</summary>
+            internal bool IsAlive
+            {
+                get
+                {
+                    var rt = ReferenceEquals(labels, null) ? mask : labels;
+                    return rt != null && rt.IsCreated();
+                }
+            }
         }
 
         public RecolorEdit edit;
@@ -273,6 +290,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             MaskContext context = null)
         {
             if (edit == null || sourceAsset == null) return null;
+            if (edit.preset != null) return PreparePresetJob(edit, sourceAsset, size, users, fromExport);
             // 画像の資産が消えた画像入りの編集は何もしない（範囲の色変えに化けさせない）
             if (edit.HasMissingDecal) return null;
             // 共有の種色で選ぶ編集（アバター全体の連結）は種のメッシュを使わないので、種の Renderer が無くてもよい
@@ -473,6 +491,121 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         }
 
         /// <summary>
+        /// プリセットの編集の運び役（edit.preset あり）の Job: 範囲（preset の targets の Renderer のうち sourceAsset を使う所）の画素を枠の地図に振り分け、
+        /// 画素のある枠ごとに部分（地図＋枠の番号＋統計）を作る。合成マスクはどれかの枠に入る所。
+        /// 地図と統計は種・範囲・測り方で決まり、枠の色は鍵に入れない（色だけ変えても作り直さない）。
+        /// 画像・お手本合わせは持たない（WithDecalLayer・WithMatch は通さない）。
+        /// 範囲の Renderer が無い・GPU が使えない・どの枠にも画素が無ければ null
+        /// </summary>
+        private static EditJob PreparePresetJob(
+            RecolorEdit edit, Texture2D sourceAsset, int size,
+            IReadOnlyList<(Mesh mesh, int submesh, Vector2 uvScale, Vector2 uvOffset)> users, bool fromExport)
+        {
+            var preset = edit.preset;
+            var rangeUsers = NDMF.RecolorPreview.CollectUsers(Preset.PresetCarriers.RangeRenderers(preset), sourceAsset);
+            if (rangeUsers.Count == 0) return null;
+            // 利用者が渡されないときは範囲だけを全体とみなす（すき間へ広げる先が範囲のパーツの周りだけになる）
+            var allUsers = users != null && users.Count > 0 ? users : rangeUsers;
+
+            int foldedHash;
+            unchecked
+            {
+                foldedHash = UsersHash(null, allUsers);
+                foldedHash = foldedHash * 31 + UsersHash(null, rangeUsers);
+                foldedHash = Preset.PresetCarriers.ShapeHash(foldedHash, preset);
+            }
+            var key = new MaskCache.Key(edit, sourceAsset, size, foldedHash, fromExport);
+            if (MaskCache.TryGet(key, out var cachedMask, out var cachedParts)) return NewJob(edit, cachedMask, cachedParts, null);
+            if (!Preset.PresetLabels.IsAvailable) return null;
+
+            var source = CreateSourceWorkTexture(sourceAsset, size);
+            if (source == null) return null;
+            RenderTexture rangeCoverage = null, anchors = null, labels = null, combined = null;
+            var slotMasks = new List<RenderTexture>();
+            try
+            {
+                var fullCoverage = CoverageMask.GetOrBuild(sourceAsset, allUsers, source.width, source.height, out _);
+                if (fullCoverage == null) return null;
+                // 範囲の被覆はキャッシュに入れない: CoverageMask のキャッシュは同じテクスチャ・大きさの別の利用者の組を捨てるので、
+                // 入れると今取った全体の被覆を壊す。作るのは地図を作り直すときだけ
+                rangeCoverage = CoverageMask.Build(rangeUsers, source.width, source.height);
+                if (rangeCoverage == null) return null;
+                anchors = BuildPresetAnchors(source, rangeCoverage, rangeUsers, preset);
+                labels = Preset.PresetLabels.Build(source, rangeCoverage, fullCoverage, anchors, preset);
+                if (labels == null) return null;
+
+                combined = MaskTextures.Create(labels.width, labels.height, "ClickRecolor_PresetMask");
+                Preset.PresetLabels.Extract(labels, -1, combined);
+                var slots = UsedSlots(preset);
+                foreach (int slot in slots)
+                {
+                    var slotMask = MaskTextures.Create(labels.width, labels.height, "ClickRecolor_PresetSlot");
+                    slotMasks.Add(slotMask);
+                    Preset.PresetLabels.Extract(labels, slot, slotMask);
+                }
+                var stats = slotMasks.Count > 0 ? SelectionStats.ComputeParts(source, slotMasks, null) : new Stats[0];
+                var parts = new List<EditJob.Part>(slots.Count);
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    if (stats[i].count == 0) continue;
+                    parts.Add(new EditJob.Part { labels = labels, slot = slots[i], stats = stats[i] });
+                }
+                if (parts.Count == 0) return null;
+
+                MaskCache.Add(key, combined, parts);
+                var job = NewJob(edit, combined, parts, null);
+                // 所有権はキャッシュへ移った
+                combined = null;
+                labels = null;
+                return job;
+            }
+            finally
+            {
+                foreach (var slotMask in slotMasks) MaskTextures.Destroy(slotMask);
+                MaskTextures.Destroy(rangeCoverage);
+                MaskTextures.Destroy(anchors);
+                MaskTextures.Destroy(labels);
+                MaskTextures.Destroy(combined);
+                DestroyWorkTexture(source);
+            }
+        }
+
+        /// <summary>
+        /// 島の基準の種の地図（PresetLabels.BuildAnchors）。種の地図は数え終わったら捨てる。
+        /// 作れなければ null（島ごとの置き換えをせず、色だけで枠を分けた地図になる）
+        /// </summary>
+        private static RenderTexture BuildPresetAnchors(
+            RenderTexture source, RenderTexture rangeCoverage,
+            IReadOnlyList<(Mesh mesh, int submesh, Vector2 uvScale, Vector2 uvOffset)> rangeUsers, RecolorPresetEdit preset)
+        {
+            var seedMap = Preset.PresetLabels.BuildSeedMap(source, rangeCoverage, preset);
+            try
+            {
+                return Preset.PresetLabels.BuildAnchors(seedMap, rangeUsers, preset);
+            }
+            finally
+            {
+                MaskTextures.Destroy(seedMap);
+            }
+        }
+
+        /// <summary>地図に現れうる枠の番号（使う種 MaxSeeds 個の枠のうち 0〜MaxSlots−1 のもの。小さい順・重複なし）</summary>
+        private static List<int> UsedSlots(RecolorPresetEdit preset)
+        {
+            var used = new SortedSet<int>();
+            if (preset.seeds != null && preset.seedSlots != null)
+            {
+                int count = Mathf.Min(preset.seeds.Count, preset.seedSlots.Count, RecolorPresetEdit.MaxSeeds);
+                for (int i = 0; i < count; i++)
+                {
+                    int slot = preset.seedSlots[i];
+                    if (slot >= 0 && slot < RecolorPresetEdit.MaxSlots) used.Add(slot);
+                }
+            }
+            return new List<int>(used);
+        }
+
+        /// <summary>
         /// 画像入り（HasDecal）の編集なら、デカール層とその統計（層 ∩ 選択マスク）を DecalLayerCache から取り（無ければ作り）、
         /// 部分を「合成マスク 1 つ＋層の統計」にした Job を返す（MaskCache の部分の一覧は書き換えない）。画像なしなら job のまま。
         /// 層の大きさは選択マスク（＝作業 RT）と同じ。画像の箱のドラッグ中（BoxDragState.Decal.IsActive）は長辺 DecalLayerCache.DragMaxSize 以下に縮める
@@ -610,6 +743,63 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         }
 
         /// <summary>
+        /// texture を長辺 size 以下の作業 RT（線形）にし、users が UV 上で覆う所の画素の Oklab を読む。
+        /// users はテクスチャの利用者の一部でよい（被覆はキャッシュしない）。読めなければ null
+        /// </summary>
+        internal static List<Vector3> ReadCoveredOklab(
+            Texture2D texture, int size, IReadOnlyList<(Mesh mesh, int submesh, Vector2 uvScale, Vector2 uvOffset)> users)
+        {
+            if (texture == null || size <= 0 || users == null || users.Count == 0) return null;
+            var work = CreateSourceWorkTexture(texture, size);
+            if (work == null) return null;
+            RenderTexture coverage = null;
+            try
+            {
+                // GetOrBuild は同じテクスチャ・大きさの別の利用者の組を捨てるので、利用者の一部で引くとプレビューが使う全体の被覆を壊す
+                coverage = CoverageMask.Build(users, work.width, work.height);
+                if (coverage == null) return null;
+                return SelectionStats.ReadbackOklab(work, coverage, 0);
+            }
+            finally
+            {
+                MaskTextures.Destroy(coverage);
+                DestroyWorkTexture(work);
+            }
+        }
+
+        /// <summary>
+        /// プリセットの編集 preset の種の地図（PresetLabels.BuildSeedMap）を、texture を長辺 size 以下にした作業 RT で作って読み戻す。
+        /// 値は種の番号（範囲 rangeUsers の外・どの種からも遠い画素は PresetLabels.NoSeed）、y = 0 が下。作れなければ null
+        /// </summary>
+        internal static byte[] ReadPresetSeedMap(Texture2D texture, int size,
+            IReadOnlyList<(Mesh mesh, int submesh, Vector2 uvScale, Vector2 uvOffset)> rangeUsers, RecolorPresetEdit preset,
+            out int width, out int height)
+        {
+            width = height = 0;
+            if (texture == null || size <= 0 || rangeUsers == null || rangeUsers.Count == 0 || preset == null) return null;
+            var work = CreateSourceWorkTexture(texture, size);
+            if (work == null) return null;
+            RenderTexture coverage = null, seedMap = null;
+            try
+            {
+                // ReadCoveredOklab と同じく被覆はキャッシュに入れない（プレビューの全体の被覆を壊さないため）
+                coverage = CoverageMask.Build(rangeUsers, work.width, work.height);
+                if (coverage == null) return null;
+                seedMap = Preset.PresetLabels.BuildSeedMap(work, coverage, preset);
+                if (seedMap == null) return null;
+                width = seedMap.width;
+                height = seedMap.height;
+                return FloodFill.ReadR8(seedMap);
+            }
+            finally
+            {
+                MaskTextures.Destroy(seedMap);
+                MaskTextures.Destroy(coverage);
+                DestroyWorkTexture(work);
+            }
+        }
+
+        /// <summary>
         /// 編集 id → 最後にフル解像度の層から取った統計（画像の箱のドラッグ中に使い回す）。プレビュー専用の近似なので、ドメインリロードで消えてよい
         /// </summary>
         private static readonly Dictionary<string, (Stats stats, BandStats bands, bool flattenBase)> s_lastDecalStats =
@@ -675,7 +865,9 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// 画像入り（HasDecal）の編集も共有に入れない: 色の設定は範囲でなく画像に掛かり、明るさの統計は画像から取るので、連結の他のメンバーの範囲と混ぜると結果がずれる
         /// </summary>
         internal static bool SharesGroupStats(RecolorEdit edit) =>
-            edit != null && !string.IsNullOrEmpty(edit.groupId) && !edit.perSeedStats && edit.hasTarget && !edit.HasDecal;
+            edit != null && !string.IsNullOrEmpty(edit.groupId) && !edit.perSeedStats && edit.hasTarget && !edit.HasDecal
+            // プリセットの部分はマスクを持たず地図で範囲を持つので、部分を作り直す共有には入れない（運び役は groupId を持たないが、持たせたときの守り）
+            && edit.preset == null;
 
         /// <summary>
         /// 連結の統計を共有する: SharesGroupStats の編集の Job を groupId ごとに集め、全部の部分の統計を SelectionStats.Merge で
@@ -748,7 +940,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 foreach (var job in jobs)
                 {
                     if (job == null) continue;
-                    if (job.edit == null || job.decal != null || job.overlay)
+                    // プリセットの部分はマスクを持たず地図で範囲を持つので、マスクから統計を取り直せない。土台の上でどう見えるかは決めていないので元のまま
+                    if (job.edit == null || job.decal != null || job.overlay || job.edit.preset != null)
                     {
                         result.Add(job);
                         continue;
@@ -807,6 +1000,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         internal static bool NeedsSeedRenderer(RecolorEdit edit)
         {
             if (edit == null) return true;
+            // 運び役は種のメッシュを使わず、適用先の Renderer の被覆と枠の地図で選ぶ（PreparePresetJob）
+            if (edit.preset != null) return false;
             return !(edit.mode == SelectionMode.Color && edit.scope == ColorScope.WholeAvatar && edit.hasSeedOklab);
         }
 
@@ -1534,9 +1729,19 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                             (current, spare) = (spare, current);
                             continue;
                         }
+                        var shiftParts = job.ShiftParts;
+                        if (shiftParts.Count > 0 && !ReferenceEquals(shiftParts[0].labels, null))
+                        {
+                            // プリセットの部分はどれも同じ地図を持つので、地図から全部の枠の色を 1 回で変える。
+                            // 枠ごとに Shift を掛けない: 枠ごとの統計で明るさを引き伸ばすと、グラデーションが途中で別の枠に
+                            // 切り替わる所で明るさが跳ねてまだらになる
+                            Preset.PresetLabels.ApplyOffset(current, shiftParts[0].labels, spare, job.edit.preset);
+                            (current, spare) = (spare, current);
+                            continue;
+                        }
                         // 部分（種ごとに色を揃えるなら種ごと）を順に、その部分の統計で変換する。
                         // 後の部分は前の部分の結果の上に掛かるので、重なりは PrepareJob で先の部分にだけ残してある（SubtractEarlierParts）
-                        foreach (var part in job.ShiftParts)
+                        foreach (var part in shiftParts)
                         {
                             var p = ParamsFor(job.edit, part.stats, tipMapOf);
                             if (job.edit.flattenBase)
@@ -1588,6 +1793,22 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             }
         }
 
+        /// <summary>
+        /// プリセットの部分 part の枠を地図から scratch（R8。地図と大きさが違えば作り直す。呼び出し側が MaskTextures.Destroy）へ取り出して返す。
+        /// 枠の色の設定は MaskCache の部分に持たせず、地図だけを持たせる（色だけ変えたときに地図を作り直さないため）
+        /// </summary>
+        private static RenderTexture ExtractSlot(in EditJob.Part part, ref RenderTexture scratch)
+        {
+            var labels = part.labels;
+            if (scratch == null || scratch.width != labels.width || scratch.height != labels.height)
+            {
+                MaskTextures.Destroy(scratch);
+                scratch = MaskTextures.Create(labels.width, labels.height, "ClickRecolor_PresetSlot");
+            }
+            Preset.PresetLabels.Extract(labels, part.slot, scratch);
+            return scratch;
+        }
+
         private static bool IsActive(EditJob job)
         {
             if (job == null || job.edit == null || !job.edit.enabled) return false;
@@ -1628,7 +1849,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             if (job.parts == null) return true;
             foreach (var part in job.parts)
             {
-                if (part.mask == null || !part.mask.IsCreated()) return false;
+                if (!part.IsAlive) return false;
             }
             return true;
         }
@@ -1812,34 +2033,50 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         {
             var shader = Compute;
             if (shader == null || accumulate == null || jobs == null) return false;
-            foreach (var job in jobs)
+            RenderTexture slotScratch = null;
+            try
             {
-                if (!IsActive(job)) continue;
-                foreach (var part in job.ShiftParts)
+                foreach (var job in jobs)
                 {
-                    if (part.mask == null) continue;
-                    var p = ParamsFor(job.edit, part.stats, tipMapOf);
-                    shader.SetTexture(s_kernelWeight, MaskId, part.mask);
-                    shader.SetTexture(s_kernelWeight, WeightOutId, accumulate);
-                    shader.SetInt(WidthId, accumulate.width);
-                    shader.SetInt(HeightId, accumulate.height);
-                    shader.SetInt(MaskWidthId, part.mask.width);
-                    shader.SetInt(MaskHeightId, part.mask.height);
-                    shader.SetFloat(StrengthId, p.strength);
-                    shader.SetFloat(Strength2Id, p.strength2);
-                    bool gradient = BindGradient(shader, s_kernelWeight, p, positionMap);
-                    shader.SetInt(GradientInsideOnlyId, gradient && p.gradientInsideOnly ? 1 : 0);
-                    // 画像入りなら画像の α も重みに掛ける（透明な所は効かない）。使わないときも Layer は何か束縛しておく
-                    // IsActive 通過後なので Unity の == で十分
-                    Texture layer = job.decal != null ? job.decal : Texture2D.whiteTexture;
-                    shader.SetTexture(s_kernelWeight, LayerId, layer);
-                    shader.SetInt(LayerWidthId, layer.width);
-                    shader.SetInt(LayerHeightId, layer.height);
-                    shader.SetInt(UseLayerId, job.decal != null ? 1 : 0);
-                    shader.Dispatch(s_kernelWeight, Groups(accumulate.width), Groups(accumulate.height), 1);
+                    if (!IsActive(job)) continue;
+                    foreach (var part in job.ShiftParts)
+                    {
+                        var edit = job.edit;
+                        RenderTexture mask = part.mask;
+                        if (!ReferenceEquals(part.labels, null))
+                        {
+                            edit = Preset.PresetCarriers.SlotEdit(job.edit, part.slot);
+                            if (edit == null) continue;
+                            mask = ExtractSlot(part, ref slotScratch);
+                        }
+                        if (mask == null) continue;
+                        var p = ParamsFor(edit, part.stats, tipMapOf);
+                        shader.SetTexture(s_kernelWeight, MaskId, mask);
+                        shader.SetTexture(s_kernelWeight, WeightOutId, accumulate);
+                        shader.SetInt(WidthId, accumulate.width);
+                        shader.SetInt(HeightId, accumulate.height);
+                        shader.SetInt(MaskWidthId, mask.width);
+                        shader.SetInt(MaskHeightId, mask.height);
+                        shader.SetFloat(StrengthId, p.strength);
+                        shader.SetFloat(Strength2Id, p.strength2);
+                        bool gradient = BindGradient(shader, s_kernelWeight, p, positionMap);
+                        shader.SetInt(GradientInsideOnlyId, gradient && p.gradientInsideOnly ? 1 : 0);
+                        // 画像入りなら画像の α も重みに掛ける（透明な所は効かない）。使わないときも Layer は何か束縛しておく
+                        // IsActive 通過後なので Unity の == で十分
+                        Texture layer = job.decal != null ? job.decal : Texture2D.whiteTexture;
+                        shader.SetTexture(s_kernelWeight, LayerId, layer);
+                        shader.SetInt(LayerWidthId, layer.width);
+                        shader.SetInt(LayerHeightId, layer.height);
+                        shader.SetInt(UseLayerId, job.decal != null ? 1 : 0);
+                        shader.Dispatch(s_kernelWeight, Groups(accumulate.width), Groups(accumulate.height), 1);
+                    }
                 }
+                return true;
             }
-            return true;
+            finally
+            {
+                MaskTextures.Destroy(slotScratch);
+            }
         }
 
         /// <summary>Run と同じ条件で位置マップを取る（グラデーション ON の編集が無ければ null）。PositionMap のキャッシュ所有なので解放しない</summary>

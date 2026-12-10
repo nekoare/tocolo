@@ -10,7 +10,12 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
     internal static class EditHash
     {
         /// <summary>編集の出力に関わる全部（形・置き方・見た目）</summary>
-        internal static int All(int h, RecolorEdit edit) => Look(Placement(Shape(h, edit), edit), edit);
+        internal static int All(int h, RecolorEdit edit)
+        {
+            h = Look(Placement(Shape(h, edit), edit), edit);
+            // 運び役の色は編集のフィールドでなくプリセットの枠の色にあるので、プリセット側を畳む
+            return edit?.preset != null ? Preset.PresetCarriers.AllHash(h, edit.preset) : h;
+        }
 
         /// <summary>
         /// 編集の「形」: 範囲・画像・貼り方など、色の設定と画像の置き方（Placement）以外。
@@ -78,6 +83,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                     h = h * 31 + (edit.matchRenderer != null ? edit.matchRenderer.GetInstanceID() : 0);
                     h = h * 31 + edit.matchSlot;
                 }
+                // 運び役の範囲は編集のフィールドでなくプリセットの種と範囲で決まる
+                if (edit.preset != null) h = Preset.PresetCarriers.ShapeHash(h, edit.preset);
                 return h;
             }
         }

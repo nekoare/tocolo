@@ -63,6 +63,21 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
+        public void 別の対象に変えると_プリセットの適用先は空になり_同じ対象なら残る()
+        {
+            var part = new GameObject("Part");
+            part.transform.SetParent(_a.transform, false);
+            ToolSession.SetActiveRoot(_a);
+            ToolSession.PresetTargets.Add(part);
+
+            RecolorSceneTool.SetTarget(_a);
+            Assert.That(ToolSession.PresetTargets, Is.EqualTo(new[] { part }));
+
+            RecolorSceneTool.SetTarget(_b);
+            Assert.That(ToolSession.PresetTargets, Is.Empty);
+        }
+
+        [Test]
         public void 同じ対象なら何も捨てない()
         {
             var pending = AddPendingEdit(_a);

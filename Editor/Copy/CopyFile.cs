@@ -16,6 +16,24 @@ namespace Nekoare.ClickRecolor.Editor.Copy
         public string toolVersion;
         public List<CopyEntry> edits = new List<CopyEntry>();
         public List<CopyImage> images = new List<CopyImage>();
+        /// <summary>
+        /// プリセットの編集。版を上げないのは、上げるとプリセットの無いファイルまで古い Tocolo で読めなくなるため
+        /// （古い Tocolo はこの欄を知らずに捨て、普通の編集だけ読む）
+        /// </summary>
+        public List<CopyPresetEntry> presets = new List<CopyPresetEntry>();
+    }
+
+    /// <summary>
+    /// プリセットの編集 1 つ。設定と色の分け方は presetJson（RecolorPresetEdit の JSON。Unity の参照は読み込み時に捨てる）で、
+    /// 適用先・外したメッシュはルートからのパスで持つ。運ぶテクスチャは読み込み先の適用先から作り直す
+    /// </summary>
+    [Serializable]
+    internal sealed class CopyPresetEntry
+    {
+        public string presetJson;
+        public List<string> targetPaths = new List<string>();
+        public List<string> excludedPaths = new List<string>();
+        public List<string> offPaths = new List<string>();
     }
 
     /// <summary>
@@ -124,6 +142,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             }
             if (file.edits == null) file.edits = new List<CopyEntry>();
             if (file.images == null) file.images = new List<CopyImage>();
+            if (file.presets == null) file.presets = new List<CopyPresetEntry>();
             return true;
         }
 
@@ -151,6 +170,51 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             {
                 edit.extraSeeds = extraSeeds;
             }
+        }
+
+        /// <summary>
+        /// Unity の参照（適用先・外したメッシュ・テクスチャ）は抜いて書く。JsonUtility は参照を instanceID で書き、
+        /// 別のセッションや別のアバターでは別の物を指すため、場所は CopyPresetEntry のパスで運ぶ
+        /// </summary>
+        internal static string PresetToJson(RecolorPresetEdit preset)
+        {
+            var targets = preset.targets;
+            var excluded = preset.excludedRenderers;
+            var off = preset.offRenderers;
+            var textures = preset.textures;
+            preset.targets = new List<GameObject>();
+            preset.excludedRenderers = new List<Renderer>();
+            preset.offRenderers = new List<Renderer>();
+            preset.textures = new List<Texture2D>();
+            try
+            {
+                return JsonUtility.ToJson(preset);
+            }
+            finally
+            {
+                preset.targets = targets;
+                preset.excludedRenderers = excluded;
+                preset.offRenderers = off;
+                preset.textures = textures;
+            }
+        }
+
+        /// <summary>読んだプリセットの編集。id は作り直し、Unity の参照は手で書き換えたファイルに入っていても使わない</summary>
+        internal static RecolorPresetEdit PresetFromJson(string json)
+        {
+            var preset = JsonUtility.FromJson<RecolorPresetEdit>(json);
+            preset.id = RecolorEdit.NewId();
+            preset.targets = new List<GameObject>();
+            preset.excludedRenderers = new List<Renderer>();
+            preset.offRenderers = new List<Renderer>();
+            preset.textures = new List<Texture2D>();
+            if (preset.seeds == null) preset.seeds = new List<Vector3>();
+            if (preset.seedSlots == null) preset.seedSlots = new List<int>();
+            if (preset.slotColors == null) preset.slotColors = new List<Color>();
+            if (preset.seedAreas == null) preset.seedAreas = new List<float>();
+            if (preset.sourceColors == null) preset.sourceColors = new List<Color>();
+            if (preset.joins == null) preset.joins = new List<RecolorPresetJoin>();
+            return preset;
         }
 
         /// <summary>

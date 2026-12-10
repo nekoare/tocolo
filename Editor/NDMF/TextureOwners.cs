@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Nekoare.ClickRecolor.Editor.Decal;
+using Nekoare.ClickRecolor.Editor.Preset;
 using UnityEngine;
 
 namespace Nekoare.ClickRecolor.Editor.NDMF
@@ -44,8 +45,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             for (int c = 0; c < components.Count; c++)
             {
                 var component = components[c];
-                if (component == null || component.edits == null || !isActive(component)) continue;
-                foreach (var edit in component.edits)
+                if (component == null || !isActive(component)) continue;
+                foreach (var edit in PresetCarriers.EditsOf(component))
                 {
                     if (!RecolorPreview.IsPreviewTarget(edit) || result._owner.ContainsKey(edit.sourceTexture)) continue;
                     if (!counts(component, edit)) continue;

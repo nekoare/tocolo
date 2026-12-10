@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using nadena.dev.ndmf;
 using Nekoare.ClickRecolor.Editor.Localization;
+using Nekoare.ClickRecolor.Editor.Preset;
 using UnityEngine;
 
 namespace Nekoare.ClickRecolor.Editor.NDMF
@@ -9,7 +10,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
     /// <summary>
     /// アップロード（NDMF ビルド）時に色変えを反映するパス（設計 §9）。
     /// 焼き込みの実装は有料版にあり、RecolorBuildHook.Bake に登録されていればそれを呼ぶ。
-    /// 登録が無い（無料版）ときは、編集のあるアバターに「アップロードには反映されない」旨を NonFatal で 1 回出すだけで、
+    /// 登録が無い（体験版）ときは、編集のあるアバターに「アップロードには反映されない」旨を NonFatal で 1 回出すだけで、
     /// コンポーネントも編集も変えない（コンポーネントは RemoveComponentsPass が消すので、アップロードは失敗しない）
     /// </summary>
     public class RecolorPass : Pass<RecolorPass>
@@ -32,7 +33,7 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
 
         /// <summary>
         /// BuildContext 無しで呼べる seam（テストから使う）。bake があればそれを呼んで焼いた枚数を返す。
-        /// null（無料版）なら、有効な編集のあるコンポーネントの先頭を参照にして Error:FreeEdition を NonFatal で 1 回報告し、0 を返す
+        /// null（体験版）なら、有効な編集のあるコンポーネントの先頭を参照にして Error:FreeEdition を NonFatal で 1 回報告し、0 を返す
         /// </summary>
         internal static int ExecuteCore(GameObject avatarRoot, Func<int> bake)
         {
@@ -48,8 +49,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         }
 
         /// <summary>
-        /// 有料版が対応していない機能の編集があれば機能ごとに NonFatal で 1 回警告し、警告したら true（無料版だけ更新されて有料版が古いとき）。
-        /// 「なめらかに貼る」（重ね貼り）: 古い有料版は重ね貼りを知らず焼き込みに回すが、無料版はその層を素通しするので画像が消える。
+        /// 有料版が対応していない機能の編集があれば機能ごとに NonFatal で 1 回警告し、警告したら true（体験版だけ更新されて有料版が古いとき）。
+        /// 「なめらかに貼る」（重ね貼り）: 古い有料版は重ね貼りを知らず焼き込みに回すが、体験版はその層を素通しするので画像が消える。
         /// 髪ツールの髪の上: 古い有料版は髪も本体の入口（髪ツールより前）で焼くので、プレビュー（髪ツールの上）と違う色になる
         /// </summary>
         internal static bool WarnUnsupportedFeatures(GameObject avatarRoot, int supportedFeatures) =>
@@ -95,8 +96,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         {
             foreach (var component in avatarRoot.GetComponentsInChildren<ClickRecolor>(true))
             {
-                if (component == null || !component.applyOnBuild || component.edits == null) continue;
-                foreach (var edit in component.edits)
+                if (component == null || !component.applyOnBuild) continue;
+                foreach (var edit in PresetCarriers.EditsOf(component))
                 {
                     if (RecolorPreview.IsPreviewTarget(edit) && Decal.DecalOverlayMaterial.UseOverlay(component, edit)) return component;
                 }
@@ -108,8 +109,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         {
             foreach (var component in avatarRoot.GetComponentsInChildren<ClickRecolor>(true))
             {
-                if (component == null || !component.applyOnBuild || component.edits == null) continue;
-                foreach (var edit in component.edits)
+                if (component == null || !component.applyOnBuild) continue;
+                foreach (var edit in PresetCarriers.EditsOf(component))
                 {
                     if (RecolorPreview.IsPreviewTarget(edit) && Split.SplitSelection.IsSeparating(edit)) return component;
                 }
@@ -132,8 +133,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             if (hairTextures.Count == 0) return null;
             foreach (var component in avatarRoot.GetComponentsInChildren<ClickRecolor>(true))
             {
-                if (component == null || !component.applyOnBuild || component.edits == null) continue;
-                foreach (var edit in component.edits)
+                if (component == null || !component.applyOnBuild) continue;
+                foreach (var edit in PresetCarriers.EditsOf(component))
                 {
                     if (RecolorPreview.IsPreviewTarget(edit) && hairTextures.Contains(edit.sourceTexture)) return component;
                 }
@@ -150,8 +151,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
             int count = 0;
             foreach (var component in avatarRoot.GetComponentsInChildren<ClickRecolor>(true))
             {
-                if (component == null || !component.applyOnBuild || component.edits == null) continue;
-                foreach (var edit in component.edits)
+                if (component == null || !component.applyOnBuild) continue;
+                foreach (var edit in PresetCarriers.EditsOf(component))
                 {
                     if (RecolorPreview.IsPreviewTarget(edit)) count++;
                 }
@@ -164,8 +165,8 @@ namespace Nekoare.ClickRecolor.Editor.NDMF
         {
             foreach (var component in avatarRoot.GetComponentsInChildren<ClickRecolor>(true))
             {
-                if (component == null || !component.applyOnBuild || component.edits == null) continue;
-                foreach (var edit in component.edits)
+                if (component == null || !component.applyOnBuild) continue;
+                foreach (var edit in PresetCarriers.EditsOf(component))
                 {
                     if (RecolorPreview.IsPreviewTarget(edit)) return component;
                 }

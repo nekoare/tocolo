@@ -207,6 +207,31 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
+        public void 同じ三角形が何千枚重なっていても_塗れる()
+        {
+            // 鎖の輪のように、四角 1 枚ごとに画像の全面を貼ったメッシュ（輪 1120 個）。
+            // 三角形ごとに全面のタイルを数えると、2048 の画像では扱える量を超える
+            const int size = 2048;
+            const int quads = 1120;
+            var verts = new List<Vector2>();
+            for (int i = 0; i < quads; i++)
+            {
+                verts.Add(new Vector2(0, 0)); verts.Add(new Vector2(0, size)); verts.Add(new Vector2(size, size));
+                verts.Add(new Vector2(0, 0)); verts.Add(new Vector2(size, size)); verts.Add(new Vector2(size, 0));
+            }
+            var rt = MaskTextures.Create(size, size, "Test");
+            _masks.Add(rt);
+
+            UvRasterizer.Clear(rt);
+            UvRasterizer.Draw(rt, verts);
+            var pixels = FloodFill.ReadR8(rt);
+
+            int unpainted = 0;
+            for (int i = 0; i < pixels.Length; i++) if (pixels[i] != 255) unpainted++;
+            Assert.That(unpainted, Is.EqualTo(0));
+        }
+
+        [Test]
         public void UV面積ゼロの三角形は_全面化せず_その線分の近傍だけ塗る()
         {
             // 他ツールの事例（2026-09-25）: 重心判定の分母が 0 になる退化三角形で全画素が内側扱いになり、マスクが全面化した。

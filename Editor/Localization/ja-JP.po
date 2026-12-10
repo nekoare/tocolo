@@ -91,7 +91,7 @@ msgid "Inspector:PreviewEnabled"
 msgstr "プレビューを表示"
 
 msgid "Inspector:ApplyOnBuild"
-msgstr "ビルド時に適用"
+msgstr "アップロード時に反映"
 
 msgid "Inspector:Export:PerTexture"
 msgstr "テクスチャごとに書き出し"
@@ -146,6 +146,9 @@ msgstr "パーツ"
 
 msgid "Inspector:Edit:Mode:Color"
 msgstr "色"
+
+msgid "Inspector:Edit:Preset"
+msgstr "配色"
 
 msgid "Inspector:Edit:GroupCount"
 msgstr "（{0}テクスチャ）"
@@ -282,6 +285,12 @@ msgstr "まだ編集はありません"
 msgid "Scene:EditList:Unnamed"
 msgstr "名前なし"
 
+msgid "Scene:EditList:PresetNameMore"
+msgstr "{0}ほか{1}"
+
+msgid "Scene:EditList:PresetRemove"
+msgstr "この配色の編集を外します"
+
 msgid "Scene:Exclude:DropHere"
 msgstr "ここにHierarchyからGameObjectをドロップ（選択しないパーツとして登録。Renderer単位）"
 
@@ -298,7 +307,7 @@ msgid "Scene:Exclude:NoRenderer"
 msgstr "ドロップしたGameObjectにRendererがありません"
 
 msgid "Inspector:ExcludedRenderers"
-msgstr "選択しないRenderer"
+msgstr "除外リスト"
 
 msgid "Help:ExcludeList"
 msgstr "ここに登録したRenderer（GameObject）は、Sceneでクリックしてもエリア選択で囲んでも選ばれなくなります。誤って選びたくないパーツを入れておくためのもので、見た目には影響しません（共有テクスチャに掛かった編集はそのまま映ります）。"
@@ -607,7 +616,7 @@ msgid "Scene:Color:Decal"
 msgstr "画像を入れる"
 
 msgid "Help:Decal"
-msgstr "オンにすると、この編集の選択範囲の中に画像を貼ります。「設定」の「箱で貼る」をオンにすると、箱からまっすぐ写す貼り方になります。オンの間、新しい色・暗部・不透明度・グラデーションは範囲ではなく画像に掛かります。Sceneで画像をドラッグすると、表面に沿って動かせます（シールは面に向いたまま動きます）。つまみの表示はパネルの横の小窓「表示切替」で切り替えられます。"
+msgstr "オンにすると、この編集の選択範囲の中に画像を貼ります。「設定」の「箱で貼る」をオンにすると、箱からまっすぐ写す貼り方になります。オンの間、色1・陰影の暗さ・不透明度・グラデーションは範囲ではなく画像に効きます。Sceneで画像をドラッグすると、表面に沿って動かせます（シールは面に向いたまま動きます）。つまみの表示はパネルの横の小窓「表示切替」で切り替えられます。"
 
 msgid "Scene:Color:DecalStickerCaption"
 msgstr "クリックした所にシールのように貼ります。画像をドラッグで動かし、四隅で大きさ、輪で回転を変えられます"
@@ -769,7 +778,7 @@ msgid "Scene:Color:Fill"
 msgstr "塗りつぶし"
 
 msgid "Help:Fill"
-msgstr "右にするほど、テクスチャの描き込みや陰影を消して、新しい色そのもので塗ります。0なら今までどおりです。グラデーションでは、その場所の色で塗ります。"
+msgstr "右にするほど、テクスチャの描き込みや陰影を消して、色1そのもので塗ります。0なら今までどおりです。グラデーションでは、その場所の色で塗ります。"
 
 msgid "Help:Gradient"
 msgstr "オンにするとSceneに箱が出ます。箱の下端から上端に向けて「色1」から「色2」へ変化します。箱を動かして向きと範囲を決めてください。箱の表示はパネルの横の小窓「表示切替」で切り替えられます。見本の下の▲を押すと、その色をホイールで変えられます。空いた所を押すと途中の色を足せます（6色まで）。途中の▲は左右にドラッグして動かせます。同じ位置に2色置くと、そこで色がくっきり切り替わります。途中の色が持つのは色だけです。陰影の暗さ・ガンマ・不透明度は色1と色2から決まるので、途中の色を選んでいるあいだは灰色になります。"
@@ -820,7 +829,7 @@ msgid "Error:MaskFailed"
 msgstr "編集「{0}」の選択範囲を作れなかったため、この編集は反映しません（メッシュのRead/Writeが無効、GPUが使えない等）"
 
 msgid "Error:ApplyFailed"
-msgstr "テクスチャ「{0}」に色変えを適用できなかったため、反映しません"
+msgstr "テクスチャ「{0}」に色変えを当てられなかったため、反映しません"
 
 msgid "Error:ProOutdated"
 msgstr "有料版が古いため、「なめらかに貼る」の画像はアップロードに反映されません。有料版を更新してください"
@@ -1010,7 +1019,7 @@ msgid "UpdateNotice:Close"
 msgstr "閉じる"
 
 msgid "UpdateNotice:ConsentMessage"
-msgstr "最新版の更新があったときに、ここでお知らせできます。使う場合は、1日1回、公開中のバージョン一覧（index.json）を読みに行きます。アバター・プロジェクト・PCの情報は送りません。\nあとからメニューの「Tools > Tocolo > 更新を確認する」で切り替えられます。"
+msgstr "最新版の更新があったときに、ここでお知らせできます。使う場合は、1日1回、公開中のバージョン一覧（index.json）を読みに行きます。アバター・プロジェクト・PCの情報は送りません。\nあとからメニューの「Tools > Tocolo > 更新のお知らせ」で切り替えられます。"
 
 msgid "UpdateNotice:ConsentAccept"
 msgstr "お知らせ機能を使う"
@@ -1046,10 +1055,13 @@ msgid "Copy:Window:Export"
 msgstr "作成…"
 
 msgid "Copy:Window:NoRows"
-msgstr "プロファイルに入れられる編集がありません（色を決めた編集だけ入れられます）"
+msgstr "プロファイルに入れられる編集がありません（色を決めた編集と配色を入れられます）"
 
 msgid "Copy:Window:Group"
 msgstr "{0}（アバター全体）"
+
+msgid "Copy:Window:Preset"
+msgstr "配色「{0}」"
 
 msgid "Copy:Window:IslandGroup"
 msgstr "{0}（{1}件の連結）"
@@ -1111,6 +1123,9 @@ msgstr "メッシュの面の数が違う"
 msgid "Copy:Import:Reason:TextureNotFound"
 msgstr "マテリアルにテクスチャが無い"
 
+msgid "Copy:Import:Reason:TargetNotFound"
+msgstr "適用先が見つからない"
+
 msgid "Copy:Import:Ok"
 msgstr "OK"
 
@@ -1127,7 +1142,13 @@ msgid "Inspector:Profile:Header"
 msgstr "プロファイル"
 
 msgid "Inspector:Profile:Hint"
-msgstr "別のアバターに移すときは、できたファイルをScene編集のパネルにドロップします"
+msgstr "別のアバターに移すときは、できたファイルを移す先のInspectorのこの欄か、Scene編集のパネルにドロップします"
+
+msgid "Inspector:Profile:DropHere"
+msgstr "ここにプロファイルをドロップして読み込む"
+
+msgid "Inspector:Profile:LoadFile"
+msgstr "ファイルから読み込む"
 
 msgid "Copy:Window:AvatarTexture"
 msgstr "アバターのテクスチャ"
@@ -1137,3 +1158,288 @@ msgstr "［画像を入れる］に、このアバターのマテリアルで使
 
 msgid "Copy:Window:AvatarTextureWarning"
 msgstr "次の編集は、［画像を入れる］にアバターのテクスチャを使っています。このプロファイルを人に渡すと、そのテクスチャを配ることになります（自分のプロジェクトどうしで移すだけなら問題ありません）:"
+
+msgid "Scene:Overlay:ColorBar"
+msgstr "Tocolo: 色"
+
+msgid "Scene:Preset:HeadingLabel"
+msgstr "配色"
+
+msgid "Scene:Preset:Range"
+msgstr "メッシュ（{0}/{1}）"
+
+msgid "Scene:Preset:RangeTooltip"
+msgstr "この配色を当てるメッシュ。チェックを外したメッシュには当てません（チェックを付け直すと色を分け直します）"
+
+msgid "Scene:Preset:MeshToggleTooltip"
+msgstr "チェックを外すと、このメッシュには当てません"
+
+msgid "Scene:Preset:MeshLastOne"
+msgstr "最後のメッシュは外せません"
+
+msgid "Scene:Preset:Strength"
+msgstr "不透明度"
+
+msgid "Scene:Preset:StrengthTooltip"
+msgstr "0で元の色、1で配色どおりの色にします"
+
+msgid "Scene:Preset:Brightness"
+msgstr "明るさ"
+
+msgid "Scene:Preset:BrightnessTooltip"
+msgstr "当てた色を全部まとめて明るく（右）／暗く（左）します。真ん中で変えません"
+
+msgid "Scene:Preset:Saturation"
+msgstr "彩度"
+
+msgid "Scene:Preset:SaturationTooltip"
+msgstr "当てた色を全部まとめて鮮やかに（右）／くすんだ色に（左）します。1で変えません"
+
+msgid "Scene:Preset:Gamma"
+msgstr "ガンマ"
+
+msgid "Scene:Preset:GammaTooltip"
+msgstr "中間の明るさを持ち上げ（左）／押し下げ（右）ます。1で変えません"
+
+msgid "Scene:Preset:ShadowDepth"
+msgstr "陰影の暗さ"
+
+msgid "Scene:Preset:ShadowDepthTooltip"
+msgstr "それぞれの色の暗い所を、もっと暗く（右）／明るく（左）します。1で変えません"
+
+msgid "Scene:Preset:Reset"
+msgstr "調整を初期値に戻す"
+
+msgid "Scene:Preset:ResetTooltip"
+msgstr "この配色のスライダーを全部、初期値に戻します"
+
+msgid "Scene:Preset:ResetOneTooltip"
+msgstr "初期値（{0}）に戻します"
+
+msgid "Scene:Preset:Merge"
+msgstr "近い色をまとめる"
+
+msgid "Scene:Preset:MergeTooltip"
+msgstr "色の差がこの値より小さい色どうしを、同じ色の濃淡にします。0でまとめません。大きくしすぎると全部が1色の濃淡になります。次に当てるときもこの値を使います"
+
+msgid "Scene:Preset:Blur"
+msgstr "色の境目をぼかす"
+
+msgid "Scene:Preset:BlurTooltip"
+msgstr "1つのパーツの中で2色に分かれる所を、どのくらいなめらかにつなぐか（テクスチャの幅に対する割合）。0でぼかしません。次に当てるときもこの値を使います"
+
+msgid "Scene:Preset:Join"
+msgstr "同じ色にする"
+
+msgid "Scene:Preset:JoinCancel"
+msgstr "やめる"
+
+msgid "Scene:Preset:JoinTooltip"
+msgstr "Sceneで2か所をクリックして、1つ目の所を2つ目の所と同じ色にします（同じ色の別のパーツなのに違う色になったとき）"
+
+msgid "Scene:Preset:JoinPickFrom"
+msgstr "色を移す所をクリックしてください（Escでやめます）"
+
+msgid "Scene:Preset:JoinPickTo"
+msgstr "合わせる先をクリックしてください（Escでやめます）"
+
+msgid "Scene:Preset:JoinInactive"
+msgstr "効いていない"
+
+msgid "Scene:Preset:JoinRemoveTooltip"
+msgstr "この指定を外します"
+
+msgid "Scene:Preset:JoinOutside"
+msgstr "この配色の適用先の外です"
+
+msgid "Scene:Preset:JoinSame"
+msgstr "もう同じ色です"
+
+msgid "Scene:Panel:Hints"
+msgstr "操作"
+
+msgid "Scene:Panel:ColorBar"
+msgstr "色バー"
+
+msgid "Scene:ColorBar:DisabledNoEdit"
+msgstr "パーツをクリックして編集を選ぶと、ここの色を入れられます"
+
+msgid "Scene:ColorBar:DisabledMatch"
+msgstr "「色合わせ」の間は色を入れられません"
+
+msgid "Scene:ColorBar:AvatarColors"
+msgstr "使っている色"
+
+msgid "Scene:ColorBar:AvatarColorsTooltip"
+msgstr "Tocoloの編集で今使っている色です。押すと、選んでいる編集の色になります。［まとめて］か右クリックで、この色をまとめて変えられます"
+
+msgid "Scene:ColorBar:Empty"
+msgstr "まだありません"
+
+msgid "Scene:ColorBar:SlotCount"
+msgstr "#{0}（{1}か所で使用）"
+
+msgid "Scene:ColorBar:MoreColors"
+msgstr "ほかに{0}色あります"
+
+msgid "Scene:ColorBar:Preset"
+msgstr "配色"
+
+msgid "Scene:ColorBar:PresetTooltip"
+msgstr "配色を選びます。適用先が入っていれば、選んだ時点で当てます"
+
+msgid "Scene:ColorBar:FavoriteAdd"
+msgstr "この色をお気に入りに足します"
+
+msgid "Scene:ColorBar:FavoriteAlready"
+msgstr "お気に入りに入っています（押すと外します）"
+
+msgid "Scene:ColorBar:Favorites"
+msgstr "★お気に入り"
+
+msgid "Scene:ColorBar:FavoritesTooltip"
+msgstr "お気に入りの色を出します。押すと今の色に入ります"
+
+msgid "Scene:ColorBar:FavoritesEmpty"
+msgstr "まだありません。☆で今の色を足せます"
+
+msgid "Scene:ColorBar:FavoritesRemove"
+msgstr "お気に入りから外す"
+
+msgid "Scene:ColorBar:RemoveFromPreset"
+msgstr "この色を配色から消す"
+
+msgid "Scene:ColorBar:SwapTooltip"
+msgstr "色を入れ替える\nこの配色のどの色をどこに当てるかを、1つずつずらします。下の色見本の並びも同じだけ回ります"
+
+msgid "Scene:ColorBar:NewPresetTooltip"
+msgstr "新しい配色\n適用先を空にします。当てた色はそのまま残り、次にドラッグした物には別の配色として当てます"
+
+msgid "Scene:ColorBar:SwapEmptyPreset"
+msgstr "配色に色がありません"
+
+msgid "Scene:ColorBar:SwapNoRange"
+msgstr "適用先をドラッグすると押せます"
+
+msgid "Scene:ColorBar:SwapNoRenderer"
+msgstr "適用先にテクスチャのあるRendererがありません"
+
+msgid "Scene:ColorBar:SwapFailed"
+msgstr "色を読めなかったため、色を変えられませんでした"
+
+msgid "Scene:ColorBar:RangeEmpty"
+msgstr "適用先をドラッグ"
+
+msgid "Scene:ColorBar:RangeTooltip"
+msgstr "配色を当てる物です。HierarchyからGameObjectをこのボタンにドラッグすると、足して今の配色を当てます。押すと一覧が開き、×で外せます"
+
+msgid "Scene:ColorBar:RangeButton"
+msgstr "適用先（{0}）"
+
+msgid "Scene:ColorBar:RangeRemove"
+msgstr "この物を適用先から外します。外した物の色は元に戻ります"
+
+msgid "Scene:ColorBar:RangeAddHint"
+msgstr "足すときは、HierarchyからGameObjectを［適用先］ボタンにドラッグします（落とした時点で当てます）"
+
+msgid "Scene:ColorBar:RangeListEmpty"
+msgstr "まだありません"
+
+msgid "Scene:ColorBar:RangeClear"
+msgstr "全部外す"
+
+msgid "Scene:ColorBar:BulkStart"
+msgstr "この色をまとめて変える"
+
+msgid "Scene:ColorBar:DestBulk"
+msgstr "まとめて"
+
+msgid "Scene:ColorBar:DestBulkTooltip"
+msgstr "枠の付いた色を使っている所が、押した色にまとめて変わります"
+
+msgid "Scene:ColorBar:BulkStop"
+msgstr "まとめて変えるのをやめます"
+
+msgid "Scene:ColorBar:BulkPick"
+msgstr "押してからアバターの色を押すと、その色を使っている所をまとめて変えられます"
+
+msgid "Scene:ColorBar:BulkPicking"
+msgstr "まとめて変えたい色を押してください（もう一度押すとやめます）"
+
+msgid "ColorSet:Picker:Builtin"
+msgstr "用意した配色"
+
+msgid "ColorSet:Picker:Mine"
+msgstr "自分の配色"
+
+msgid "ColorSet:Picker:New"
+msgstr "配色を作る"
+
+msgid "ColorSet:Picker:NewTooltip"
+msgstr "色を選んで配色を作ります。決めた色からおすすめも出せます"
+
+msgid "ColorSet:Picker:Edit"
+msgstr "この配色を直す"
+
+msgid "ColorSet:Maker:Title"
+msgstr "配色を作る"
+
+msgid "ColorSet:Maker:Lock"
+msgstr "固定（おすすめで変えない）"
+
+msgid "ColorSet:Maker:Suggest"
+msgstr "おすすめを出す"
+
+msgid "ColorSet:Maker:SuggestNoLock"
+msgstr "固定した色を基準におすすめします。どれかの色を固定してください"
+
+msgid "ColorSet:Maker:SuggestAllLocked"
+msgstr "全部の色が固定されています"
+
+msgid "ColorSet:Maker:NoSuggestion"
+msgstr "この色に合う組が見つかりませんでした"
+
+msgid "ColorSet:Maker:Save"
+msgstr "保存"
+
+msgid "ColorSet:Maker:SaveApply"
+msgstr "保存して当てる"
+
+msgid "ColorSet:Maker:NoRange"
+msgstr "適用先が空です"
+
+msgid "ColorSet:Maker:Duplicate"
+msgstr "同じ色が2つあります。どちらかを変えてください"
+
+msgid "ColorSet:Maker:Saved"
+msgstr "保存しました"
+
+msgid "ColorSet:Maker:PickTooltip"
+msgstr "#{0}\n押すと末尾に足します。色の枠にドラッグすると、その枠の色を置き換えます"
+
+msgid "ColorSet:Maker:PickSame"
+msgstr "同じ色がもうあります。色の枠にドラッグすると置き換えられます"
+
+msgid "ColorSet:Maker:PickFull"
+msgstr "色は{0}色までです。色の枠にドラッグすると置き換えられます"
+
+msgid "ColorSet:Picker:Delete"
+msgstr "この配色を消す"
+
+msgid "ColorSet:DeleteConfirm:Title"
+msgstr "配色を消す"
+
+msgid "ColorSet:DeleteConfirm:Message"
+msgstr "この配色を消します。消した配色は元に戻せません。"
+
+msgid "ColorSet:DeleteConfirm:Ok"
+msgstr "消す"
+
+msgid "ColorSet:DeleteConfirm:Cancel"
+msgstr "やめる"
+
+msgid "ColorSet:Picker:SetsFull"
+msgstr "配色は50個までです"
+
+msgid "ColorSet:Picker:SameExists"
+msgstr "同じ配色がもうあります"

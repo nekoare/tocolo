@@ -7,9 +7,9 @@ namespace Nekoare.ClickRecolor.Editor.Masks
     /// </summary>
     internal static class MaskTextures
     {
-        private static RenderTextureDescriptor Descriptor(int width, int height)
+        private static RenderTextureDescriptor Descriptor(int width, int height, RenderTextureFormat format = RenderTextureFormat.R8)
         {
-            return new RenderTextureDescriptor(width, height, RenderTextureFormat.R8, 0)
+            return new RenderTextureDescriptor(width, height, format, 0)
             {
                 sRGB = false,
                 enableRandomWrite = true,
@@ -20,17 +20,17 @@ namespace Nekoare.ClickRecolor.Editor.Masks
         }
 
         /// <summary>処理中の一時 RT。使い終わったら RenderTexture.ReleaseTemporary すること</summary>
-        internal static RenderTexture GetTemporary(int width, int height)
+        internal static RenderTexture GetTemporary(int width, int height, RenderTextureFormat format = RenderTextureFormat.R8)
         {
-            var rt = RenderTexture.GetTemporary(Descriptor(width, height));
+            var rt = RenderTexture.GetTemporary(Descriptor(width, height, format));
             if (!rt.IsCreated()) rt.Create();
             return rt;
         }
 
         /// <summary>長く持つ RT（キャッシュ・呼び出し側に渡す結果）。使い終わったら Destroy すること</summary>
-        internal static RenderTexture Create(int width, int height, string name)
+        internal static RenderTexture Create(int width, int height, string name, RenderTextureFormat format = RenderTextureFormat.R8)
         {
-            var rt = new RenderTexture(Descriptor(width, height))
+            var rt = new RenderTexture(Descriptor(width, height, format))
             {
                 name = name,
                 hideFlags = HideFlags.HideAndDontSave,

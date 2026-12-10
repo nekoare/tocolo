@@ -96,5 +96,21 @@ namespace Nekoare.ClickRecolor.Tests
             Assert.That(owners.IndexOf(texture), Is.EqualTo(-1));
             Assert.That(owners.Of(null), Is.Null);
         }
+
+        [Test]
+        public void プリセットの編集だけのテクスチャも基準のコンポーネントが決まる()
+        {
+            var texture = new Texture2D(2, 2);
+            _created.Add(texture);
+            var component = NewComponent("Only");
+            var preset = RecolorPresetEdit.CreateNew();
+            preset.textures.Add(texture);
+            preset.slotColors.Add(Color.red);
+            component.presetEdits.Add(preset);
+
+            var owners = TextureOwners.FirstBaking(new List<ClickRecolor> { component }, c => true);
+
+            Assert.That(owners.Of(texture), Is.SameAs(component));
+        }
     }
 }

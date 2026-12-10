@@ -29,14 +29,17 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 }
                 if (view.TryGetOverlay(HintOverlay.Id, out Overlay hint))
                 {
-                    hint.displayed = displayed;
+                    // 案内はパネルの［操作］で閉じられる（閉じていればツールを始めても出さない。終了は Esc でできる）
+                    hint.displayed = displayed && HintOverlay.IsOpen;
                     // 案内は初回限定ではなく、表示のたびに右下へ置く
-                    if (displayed) PlaceHintAtBottomRight(view, hint);
+                    if (hint.displayed) PlaceHintAtBottomRight(view, hint);
                 }
                 // 除外リスト・編集一覧はボタンで開くので、ツールの終了時に閉じるだけ（小窓「表示切替」は SyncDisplayed が開く）
                 if (!displayed) PanelSideOverlay.CloseAll(view);
                 if (!displayed && view.TryGetOverlay(BoxToggleOverlay.Id, out Overlay boxes)) boxes.displayed = false;
                 if (!displayed && view.TryGetOverlay(SeparatePartOverlay.Id, out Overlay separate)) separate.displayed = false;
+                // 色バーは開いているときだけ KeepColorBarAtBottom が出す
+                if (!displayed && view.TryGetOverlay(ColorBarOverlay.Id, out Overlay colorBar)) colorBar.displayed = false;
                 // 更新のお知らせは出す物があるときだけ KeepNoticeAboveHint が開く
                 if (!displayed && view.TryGetOverlay(UpdateNoticeOverlay.Id, out Overlay notice)) notice.displayed = false;
             }
@@ -65,10 +68,12 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// </summary>
         private static void KeepHintAtBottomRight(SceneView view)
         {
-            if (!view.TryGetOverlay(HintOverlay.Id, out Overlay hint) || !hint.displayed) return;
+            int id = view.GetInstanceID();
+            // 閉じている間は置いた記録を捨てる（［操作］で開き直したとき、その時点の Scene に合わせて置き直す）
+            if (!HintOverlay.SyncDisplayed(view)) { s_hintPlacedKey.Remove(id); return; }
+            if (!view.TryGetOverlay(HintOverlay.Id, out Overlay hint)) return;
             SaveHintPositionIfMoved(hint);
             var key = new Vector3(view.position.width, view.position.height, HintHeight);
-            int id = view.GetInstanceID();
             if (s_hintPlacedKey.TryGetValue(id, out var last) && last == key) return;
             PlaceHintAtBottomRight(view, hint);
         }
@@ -192,6 +197,146 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 Debug.LogWarning($"[Tocolo] 更新のお知らせの位置を設定できませんでした: {e.Message}");
             }
+        }
+
+        private const string ColorBarPosXKey = "ClickRecolor.ColorBarPos.x";
+        private const string ColorBarPosYKey = "ClickRecolor.ColorBarPos.y";
+        /// <summary>Scene の端との間隔</summary>
+        private const float ColorBarMargin = 12f;
+        /// <summary>「操作」の小窓との縦の間隔</summary>
+        private const float ColorBarHintGap = 6f;
+        /// <summary>色バーの幅が未測定のときの推定の幅</summary>
+        private const float ColorBarEstimatedWidth = 300f;
+
+        /// <summary>Scene ビュー 1 枚ぶんの、色バーを最後に置いたときの記録</summary>
+        internal struct ColorBarPlacement
+        {
+            /// <summary>この Scene でこちらが一度でも置いたか</summary>
+            internal bool placed;
+            /// <summary>こちらが最後に確かめた（置いた）位置</summary>
+            internal Vector2 applied;
+            internal Vector2 viewSize;
+        }
+
+        internal readonly struct ColorBarStep
+        {
+            /// <summary>今の位置を、ユーザーが動かした位置として覚える</summary>
+            internal readonly bool save;
+            /// <summary>target へ置き直す</summary>
+            internal readonly bool place;
+            internal readonly Vector2 target;
+
+            internal ColorBarStep(bool save, bool place, Vector2 target)
+            {
+                this.save = save;
+                this.place = place;
+                this.target = target;
+            }
+        }
+
+        /// <summary>SceneView ごとの記録（全 Scene で 1 つにすると、大きさの違う Scene が互いの位置を「動かされた」と取り違える）</summary>
+        private static readonly Dictionary<int, ColorBarPlacement> s_colorBarPlacement = new Dictionary<int, ColorBarPlacement>();
+        private static bool s_colorBarSavedLoaded;
+        private static Vector2? s_colorBarSaved;
+
+        /// <summary>ユーザーが色バーを置いた位置（PC 単位）。無ければ null。Layout のたびに読むので控えを持つ</summary>
+        private static Vector2? ColorBarSavedPosition
+        {
+            get
+            {
+                if (!s_colorBarSavedLoaded)
+                {
+                    s_colorBarSavedLoaded = true;
+                    s_colorBarSaved = EditorPrefs.HasKey(ColorBarPosXKey)
+                        ? new Vector2(EditorPrefs.GetFloat(ColorBarPosXKey), EditorPrefs.GetFloat(ColorBarPosYKey))
+                        : (Vector2?)null;
+                }
+                return s_colorBarSaved;
+            }
+        }
+
+        /// <summary>
+        /// 色バーの出し入れと位置合わせ（Layout ごと）。置く先を毎回求め、今の位置と違えば置き直す。
+        /// Scene の大きさなどの鍵が変わったときだけ置き直す作りにしない: 置く先はバーの幅（色見本の数）でも変わり、
+        /// 色が増えて「操作」の小窓に届いても置き直されない
+        /// </summary>
+        private static void KeepColorBarAtBottom(SceneView view)
+        {
+            int id = view.GetInstanceID();
+            // 隠れている間は記録を捨てる（次に出たとき、その時点の Scene に合わせて置き直す）
+            if (!ColorBarOverlay.SyncDisplayed(view)) { s_colorBarPlacement.Remove(id); return; }
+            if (!view.TryGetOverlay(ColorBarOverlay.Id, out Overlay overlay) || !(overlay is ColorBarOverlay bar)) return;
+
+            s_colorBarPlacement.TryGetValue(id, out var state);
+            // ドッキングされていたら、置いていないものとして浮動に戻す
+            if (!bar.floating) state.placed = false;
+            var viewSize = new Vector2(view.position.width, view.position.height);
+            float width = OverlayScaler.ActualWidth(bar, bar.LastContentWidth > 0f ? bar.LastContentWidth : ColorBarEstimatedWidth);
+            float height = (bar.LastContentHeight > 0f ? bar.LastContentHeight : ColorBarOverlay.EstimatedHeight) + OverlayFrameHeight;
+            Rect? hintRect = null;
+            if (view.TryGetOverlay(HintOverlay.Id, out Overlay hint) && hint.displayed && hint.floating)
+            {
+                float hintWidth = HintOverlay.LastContentWidth > 0f ? HintOverlay.LastContentWidth : HintOverlay.Width;
+                hintRect = new Rect(hint.floatingPosition.x, hint.floatingPosition.y, hintWidth, HintHeight);
+            }
+            Vector2? kept = OverlayScaler.TryGetKeptInsidePosition(bar, out var keptPos) ? keptPos : (Vector2?)null;
+            var current = bar.floating ? bar.floatingPosition : Vector2.zero;
+
+            var step = StepColorBar(state, current, kept, viewSize, new Vector2(width, height), hintRect, ColorBarSavedPosition);
+            if (step.save)
+            {
+                EditorPrefs.SetFloat(ColorBarPosXKey, current.x);
+                EditorPrefs.SetFloat(ColorBarPosYKey, current.y);
+                s_colorBarSaved = current;
+                s_colorBarSavedLoaded = true;
+            }
+            if (step.place)
+            {
+                try
+                {
+                    bar.Undock();
+                    bar.floatingPosition = step.target;
+                }
+                catch (System.Exception e)
+                {
+                    Debug.LogWarning($"[Tocolo] 色バーの位置を設定できませんでした: {e.Message}");
+                }
+            }
+            s_colorBarPlacement[id] = new ColorBarPlacement { placed = true, applied = step.place ? step.target : current, viewSize = viewSize };
+        }
+
+        /// <summary>
+        /// 色バーを覚えるか・置き直すかを決める（barSize は枠込み、saved はユーザーが置いた位置）。
+        /// 今の位置がこちらの最後に置いた位置と違っても、次の場合は「ユーザーが動かした」としない:
+        /// まだこの Scene で置いていない（復元された位置）、Scene の大きさが変わった直後（Unity が端からの距離で位置を持ち直す）、
+        /// 拡大縮小の部品がはみ出しを寄せた位置（keptInside）
+        /// </summary>
+        internal static ColorBarStep StepColorBar(
+            ColorBarPlacement state, Vector2 current, Vector2? keptInside, Vector2 viewSize, Vector2 barSize, Rect? hint, Vector2? saved)
+        {
+            bool moved = state.placed && !SamePosition(current, state.applied);
+            bool byUser = moved && state.viewSize == viewSize && !(keptInside.HasValue && SamePosition(current, keptInside.Value));
+            if (byUser) saved = current;
+
+            var target = saved ?? DefaultColorBarPosition(viewSize, barSize, hint);
+            float maxX = Mathf.Max(0f, viewSize.x - barSize.x - ColorBarMargin);
+            float maxY = Mathf.Max(ToolPanelOverlay.TopMargin, viewSize.y - barSize.y - ColorBarMargin);
+            target = new Vector2(Mathf.Clamp(target.x, 0f, maxX), Mathf.Clamp(target.y, ToolPanelOverlay.TopMargin, maxY));
+            return new ColorBarStep(byUser, !state.placed || !SamePosition(current, target), target);
+        }
+
+        private static bool SamePosition(Vector2 a, Vector2 b) => (a - b).sqrMagnitude < 0.25f;
+
+        /// <summary>
+        /// 覚えた位置が無いときの色バーの置き場所（barSize は枠込み）。Scene の左下。「操作」の小窓と重なるときは、そのすぐ上。
+        /// 色パネルとの重なりは避けない: パネルは Scene の上から下まであり、避ける先が無い
+        /// </summary>
+        internal static Vector2 DefaultColorBarPosition(Vector2 viewSize, Vector2 barSize, Rect? hint)
+        {
+            float x = ColorBarMargin;
+            float y = viewSize.y - barSize.y - ColorBarMargin;
+            if (hint.HasValue && new Rect(x, y, barSize.x, barSize.y).Overlaps(hint.Value)) y = hint.Value.y - barSize.y - ColorBarHintGap;
+            return new Vector2(x, Mathf.Max(ToolPanelOverlay.TopMargin, y));
         }
 
         /// <summary>

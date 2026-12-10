@@ -72,5 +72,32 @@ namespace Nekoare.ClickRecolor.Tests
             childComponent.edits.Add(null);
             Assert.That(RecolorPass.CountEnabledEdits(_root), Is.EqualTo(1));
         }
+
+        [Test]
+        public void CountEnabledEdits_は有効なプリセットの編集をテクスチャごとに数える()
+        {
+            _root = new GameObject("avatar");
+            var component = _root.AddComponent<ClickRecolor>();
+            var a = new Texture2D(1, 1);
+            var b = new Texture2D(1, 1);
+            var preset = RecolorPresetEdit.CreateNew();
+            preset.textures.Add(a);
+            preset.textures.Add(b);
+            preset.slotColors.Add(Color.red);
+            component.presetEdits.Add(preset);
+            component.AddEdit(MakeEffectiveEdit());
+
+            Assert.That(RecolorPass.CountEnabledEdits(_root), Is.EqualTo(3));
+
+            preset.enabled = false;
+            Assert.That(RecolorPass.CountEnabledEdits(_root), Is.EqualTo(1));
+
+            preset.enabled = true;
+            component.applyOnBuild = false;
+            Assert.That(RecolorPass.CountEnabledEdits(_root), Is.EqualTo(0));
+
+            Object.DestroyImmediate(a);
+            Object.DestroyImmediate(b);
+        }
     }
 }

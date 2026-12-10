@@ -16,7 +16,8 @@ namespace Nekoare.ClickRecolor.Editor.UpdateCheck
     {
         private const string PackageName = "dev.nekoare.click-recolor";
         private const string ListingUrl = "https://nekoare.github.io/vpm-listing/tocolo-trial/index.json";
-        private const string MenuPath = "Tools/Tocolo/更新を確認する";
+        private const string MenuOnPath = "Tools/Tocolo/更新のお知らせ/受け取る";
+        private const string MenuOffPath = "Tools/Tocolo/更新のお知らせ/受け取らない";
 
         private const string EnabledKey = "Tocolo_UpdateCheck_Enabled";
         private const string LatestKey = "Tocolo_UpdateCheck_Latest";
@@ -134,13 +135,26 @@ namespace Nekoare.ClickRecolor.Editor.UpdateCheck
             }
         }
 
-        [MenuItem(MenuPath, false, 2000)]
-        private static void ToggleEnabled() => Choose(!Enabled);
+        // 1 つのチェックの付け外しにしないのは、押すたびに逆になり、ON のつもりで押した人が黙って OFF にしてしまうため。
+        // 押した方の状態になる 2 つに分け、今の方に ✓ を付ける
+        [MenuItem(MenuOnPath, false, 2000)]
+        private static void TurnOn() => Choose(true);
 
-        [MenuItem(MenuPath, true)]
-        private static bool ToggleEnabledValidate()
+        [MenuItem(MenuOnPath, true)]
+        private static bool TurnOnValidate()
         {
-            Menu.SetChecked(MenuPath, Enabled);
+            Menu.SetChecked(MenuOnPath, Enabled);
+            return true;
+        }
+
+        [MenuItem(MenuOffPath, false, 2001)]
+        private static void TurnOff() => Choose(false);
+
+        [MenuItem(MenuOffPath, true)]
+        private static bool TurnOffValidate()
+        {
+            // まだ選んでいないあいだはどちらにも付けない（初回の案内で選んでもらう）
+            Menu.SetChecked(MenuOffPath, HasChosen && !Enabled);
             return true;
         }
     }

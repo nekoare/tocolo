@@ -80,6 +80,45 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             return ok;
         }
 
+        /// <summary>ファイルを選んで読み込む（Inspector の［ファイルから読み込む］）。選ぶ窓は描画の外で開く</summary>
+        internal static void LoadFromFilePanel(GameObject root)
+        {
+            if (root == null) return;
+            string path = EditorUtility.OpenFilePanel(Locales.Tr("Copy:Import:Title"), "Assets", "json");
+            if (string.IsNullOrEmpty(path)) return;
+            if (!IsCopyFile(path))
+            {
+                EditorUtility.DisplayDialog(Locales.Tr("Copy:Import:Title"), Locales.Tr("Copy:Import:Unreadable"), Locales.Tr("Copy:Import:Ok"));
+                return;
+            }
+            Load(root, path);
+        }
+
+        /// <summary>
+        /// Inspector のプロファイルの欄のドロップ先。rect に設定ファイルを運んでいる間は受けられる見た目にし、離したら root に読み込む。
+        /// ツールを始めていなくても読めるよう、ルートは Inspector の GameObject を渡す
+        /// </summary>
+        internal static void HandleDropArea(Rect rect, GameObject root)
+        {
+            var e = Event.current;
+            if (e.type == EventType.Repaint)
+            {
+                bool hovering = rect.Contains(e.mousePosition) && DraggedCopyFile() != null;
+                EditorGUI.DrawRect(rect, hovering ? new Color(0.4f, 0.6f, 0.9f, 0.35f) : new Color(0.5f, 0.5f, 0.5f, 0.12f));
+                GUI.Label(rect, Locales.Tr("Inspector:Profile:DropHere"), EditorStyles.centeredGreyMiniLabel);
+            }
+            if ((e.type != EventType.DragUpdated && e.type != EventType.DragPerform) || !rect.Contains(e.mousePosition)) return;
+            string path = DraggedCopyFile();
+            if (path == null) return;
+            DragAndDrop.visualMode = root != null ? DragAndDropVisualMode.Copy : DragAndDropVisualMode.Rejected;
+            if (e.type == EventType.DragPerform && root != null)
+            {
+                DragAndDrop.AcceptDrag();
+                EditorApplication.delayCall += () => Load(root, path);
+            }
+            e.Use();
+        }
+
         private static void Load(GameObject root, string path)
         {
             if (root == null) return;
@@ -102,7 +141,8 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             var mode = ImportMode.Add;
             var component = root.GetComponent<ClickRecolor>();
             // 色を決めていない仮の編集だけなら聞かない（上書きしても消えて困るものが無い）
-            if (component != null && component.edits != null && component.edits.Exists(x => x != null && x.IsKept))
+            if (component != null && ((component.edits != null && component.edits.Exists(x => x != null && x.IsKept))
+                || (component.presetEdits != null && component.presetEdits.Count > 0)))
             {
                 int choice = EditorUtility.DisplayDialogComplex(title, Locales.Tr("Copy:Import:Ask", root.name),
                     Locales.Tr("Copy:Import:Overwrite"), Locales.Tr("Copy:Import:Cancel"), Locales.Tr("Copy:Import:Add"));
@@ -122,7 +162,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
 
         internal static string Report(ImportResult result)
         {
-            var sb = new StringBuilder(Locales.Tr("Copy:Import:Result", result.edits.Count));
+            var sb = new StringBuilder(Locales.Tr("Copy:Import:Result", result.edits.Count + result.presets.Count));
             if (result.failed.Count > 0)
             {
                 sb.Append("\n\n").Append(Locales.Tr("Copy:Import:Failed"));

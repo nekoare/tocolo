@@ -89,6 +89,8 @@ namespace Nekoare.ClickRecolor.Editor.Masks
             if (shader == null || target == null || texelVerts == null) return;
             int triangleCount = texelVerts.Count / 3;
             if (triangleCount == 0) return;
+            texelVerts = WithoutRepeatedTriangles(texelVerts, triangleCount);
+            triangleCount = texelVerts.Count / 3;
 
             var tiles = BuildTriangleTiles(texelVerts, triangleCount, target.width, target.height, out int tileCount);
             if (tileCount == 0) return;
@@ -115,6 +117,36 @@ namespace Nekoare.ClickRecolor.Editor.Masks
                 vertBuffer.Release();
                 tileBuffer.Release();
             }
+        }
+
+        /// <summary>
+        /// 3 頂点がそっくり同じ三角形の 2 枚目以降を除いた並び（重なりが無ければ texelVerts をそのまま返す）。塗りは和集合なので結果は変わらない。
+        /// 除かないと、四角 1 枚ごとに画像の全面を貼ったメッシュ（鎖の輪など）で、同じ全面の三角形を枚数ぶん数えてタイルの上限を超える。
+        /// 頂点の順が違うだけの三角形は別物として残す（内外判定の丸めは頂点の順で変わりうる。塗る画素を 1 つも変えないため）
+        /// </summary>
+        private static List<Vector2> WithoutRepeatedTriangles(List<Vector2> texelVerts, int triangleCount)
+        {
+            var seen = new HashSet<(Vector2, Vector2, Vector2)>();
+            List<Vector2> unique = null;
+            for (int t = 0; t < triangleCount; t++)
+            {
+                var a = texelVerts[t * 3];
+                var b = texelVerts[t * 3 + 1];
+                var c = texelVerts[t * 3 + 2];
+                if (seen.Add((a, b, c)))
+                {
+                    if (unique != null)
+                    {
+                        unique.Add(a);
+                        unique.Add(b);
+                        unique.Add(c);
+                    }
+                    continue;
+                }
+                // 最初の重なりを見つけるまでは写しを作らない（ほとんどのメッシュには重なりが無い）
+                unique ??= texelVerts.GetRange(0, t * 3);
+            }
+            return unique ?? texelVerts;
         }
 
         /// <summary>

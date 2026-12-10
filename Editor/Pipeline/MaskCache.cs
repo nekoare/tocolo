@@ -217,7 +217,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             if (entry.mask == null || !entry.mask.IsCreated()) return false;
             foreach (var part in entry.parts)
             {
-                if (part.mask == null || !part.mask.IsCreated()) return false;
+                if (!part.IsAlive) return false;
             }
             return true;
         }
@@ -229,7 +229,11 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         {
             var released = new HashSet<RenderTexture>();
             ReleaseOne(entry.mask, keep, released);
-            foreach (var part in entry.parts) ReleaseOne(part.mask, keep, released);
+            foreach (var part in entry.parts)
+            {
+                ReleaseOne(part.mask, keep, released);
+                ReleaseOne(part.labels, keep, released);
+            }
         }
 
         private static void ReleaseOne(RenderTexture rt, Entry keep, HashSet<RenderTexture> released)
@@ -243,7 +247,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             if (entry.mask == rt) return true;
             foreach (var part in entry.parts)
             {
-                if (part.mask == rt) return true;
+                if (part.mask == rt || part.labels == rt) return true;
             }
             return false;
         }

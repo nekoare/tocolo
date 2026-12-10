@@ -1,0 +1,426 @@
+// プリセットの編集の枠の地図（RGBA8）。画素ごとに r = 枠1 / 255、g = 枠2 / 255、b = 枠1 の重み（枠2 の重みは 1 − b）、
+// a = 島の基準ともう一方の端の種の番号（基準 × 16 + 端、端が無ければ下位 4 bit が 15）/ 255、基準が無ければ 255。どの枠でもない側は 255。
+// 種は最大 12 個（RecolorPresetEdit.MaxSeeds）なので 4 bit ずつに入る。
+// 枠ごとのマスクを持たずに地図 1 枚で済ませ、範囲の表示・マスクの書き出しでは枠 1 つぶんの重みを取り出す。
+// 3 色以上が 1 画素で混ざる所（境目の線の交わる所の数画素）は、近い 2 つの種だけで近似する。
+//
+// === 色空間 ===
+// Src は線形の値（ARGBHalf・sRGB フラグ無しの作業 RT）。RWTexture2D / Texture2D の添字読みには sRGB 変換が掛からない。
+// Seeds も線形 RGB から求めた Oklab を渡すこと。
+//
+// === 近さの式 ===
+// いちばん近い種（枠1 の元）は C# の PresetSplit.Distance / Nearest と同じ式・同じ選び方にすること（同点は先の種、maxDistance ちょうどは入れる）。
+// 種を選ぶのは CPU、画素を振り分けるのは GPU なので、式がずれると当てたときに数えた広さと実際の範囲が食い違う。
+#pragma kernel CSPresetLabel
+#pragma kernel CSPresetDilate
+#pragma kernel CSPresetExtract
+#pragma kernel CSPresetSeed
+#pragma kernel CSPresetStampAnchor
+#pragma kernel CSPresetOffset
+#pragma kernel CSPresetBridgeBlur
+
+#include "OklabConverter.hlsl"
+
+// 番号を 8 bit に入れる。k / 255 を正確に持てるので、読むときは 255 倍して丸める
+#define NO_SLOT 255
+#define NO_SEED 255
+
+Texture2D<float4> Src;        // CSPresetLabel / CSPresetSeed / CSPresetOffset / CSPresetBridgeBlur: 線形 RGB + α（Out と同じ大きさ）
+Texture2D<float> Range;       // CSPresetLabel / CSPresetSeed: 範囲の被覆（Out と同じ大きさ）
+Texture2D<float> Anchors;     // CSPresetLabel: 島の基準ともう一方の端の種の番号（地図の a と同じ詰め方）/ 255（NO_SEED なら基準なし。Out と同じ大きさ）
+Texture2D<float> Coverage;    // CSPresetDilate: テクスチャの全体の被覆（Out と同じ大きさ）
+Texture2D<float4> LabelsIn;   // CSPresetDilate / CSPresetExtract / CSPresetOffset / CSPresetBridgeBlur: 地図（Out と同じ大きさ）
+Texture2D<float> Stamp;       // CSPresetStampAnchor: 塗った島のマスク（Out と同じ大きさ）
+RWTexture2D<float4> Out;      // CSPresetLabel / CSPresetDilate / CSPresetOffset（線形 RGB + α）
+RWTexture2D<float> OutMask;   // CSPresetExtract / CSPresetSeed / CSPresetStampAnchor / CSPresetBridgeBlur
+Texture2D<float> BridgeIn;    // CSPresetBridgeBlur: 前の向きでぼかした明るさ（BlurFromSrc が 0 のとき）
+Texture2D<float> BridgeLightness; // CSPresetOffset: 島の中でぼかした Oklab の明るさ（島の 2 色をつなぐ t に使う）
+int2 BlurStep;                // CSPresetBridgeBlur: ぼかす向き（(1,0) か (0,1)）
+int BlurRadius;               // CSPresetBridgeBlur: ぼかしの半径（画素）
+int BlurFromSrc;              // CSPresetBridgeBlur: 1 なら Src の明るさを、0 なら BridgeIn をぼかす
+int Width;                    // 出力の大きさ
+int Height;
+// xyz = 種の Oklab、w = 枠の番号（NO_SLOT ならどの枠でもない）。C# からは常に 16 個渡す
+float4 Seeds[16];
+// x = その種と明るさ違いの関係にある種の番号のビット列（ビット j = 種 j）。配列の要素は float4 単位で並ぶので float4 で渡す
+float4 SeedLinks[16];
+// CSPresetLabel: Anchors を読むか。読まないときは基準なし。
+// 基準なしに 1×1 の NO_SEED のテクスチャを渡すだけでは足りない: 画素の位置で読むと範囲の外になり 0（種 0）が返る
+int UseAnchors;
+int SeedCount;
+float LightnessWeight;
+float ChromaWeight;
+float MaxDistance;
+float BlendWidth;             // 境目のぼかし幅（境目からの位置 t の単位）
+int Slot;                     // CSPresetExtract: 取り出す枠。負ならどれかの枠
+int Anchor;                   // CSPresetStampAnchor: 書く値（基準と端を詰めた値。地図の a と同じ）
+// CSPresetOffset: 枠ごとの、陰影の座標での変え方。明るさは x を足す。色味（複素数とみる）は (y, z) を掛けて SlotBiases の xy を足す。
+// 色の無い枠は 0（明るさはそのまま・色味は消える。その枠に色が無いことは無いので、使われない）
+float4 SlotMaps[16];
+float4 SlotBiases[16];         // z は枠の目標の Oklab の明るさ
+float ReferenceLightness;     // 陰影の座標の明るさの基準（PresetSplit.Embed と同じ）
+float ShadeSigma;
+float Strength;               // 不透明度（0 で元の色、1 で枠の色まで）
+float Gamma;                  // 変えたあとの線形 RGB に掛けるガンマ（1 で変えない）
+float ShadowDepth;            // 陰影の暗さ（種より暗い所の暗くなり方の倍率。1 で変えない）
+float ShadeFloor;
+
+int ToIndex(float v)
+{
+    return (int)round(v * 255.0);
+}
+
+#define NO_PACKED_SEED 15
+// 島の 2 色をつなぐとき、元の明るさの差に対する目標の明るさの差の倍率の上限
+#define MAX_BRIDGE_GAIN 1.5
+// 島の明るさをぼかすとき、片側で読む点の数の上限
+#define BLUR_TAPS 32
+
+// 島の基準ともう一方の端を 1 つの 8 bit に詰めた値から取り出す。無ければ NO_SEED
+int AnchorOf(int packed)
+{
+    int anchor = packed >> 4;
+    return packed == NO_SEED || anchor == NO_PACKED_SEED ? NO_SEED : anchor;
+}
+
+int FarEndOf(int packed)
+{
+    int end = packed & 15;
+    return packed == NO_SEED || end == NO_PACKED_SEED ? NO_SEED : end;
+}
+
+float WeightedDistance(float3 lab, float3 seed)
+{
+    float3 d = lab - seed;
+    return length(float3(d.x * LightnessWeight, d.y * ChromaWeight, d.z * ChromaWeight));
+}
+
+bool Linked(int seed, int anchor)
+{
+    uint bits = (uint)round(SeedLinks[seed].x);
+    return ((bits >> (uint)anchor) & 1u) != 0u;
+}
+
+// 種 seed の画素が入る枠（島の基準 anchor の明るさ違いなら基準の枠）
+// return を 1 つにまとめるのは、途中で return すると fxc（d3d11）が展開したときに「初期化されていないかもしれない」と誤って警告するため
+int SlotOf(int seed, int anchor)
+{
+    int owner = anchor != NO_SEED && anchor < SeedCount && Linked(seed, anchor) ? anchor : seed;
+    return (int)round(Seeds[owner].w);
+}
+
+// 範囲の被覆が 0.5 より大きく α ≥ 0.01 の画素に、近い 2 つの種の枠と重みを書く。それ以外は (NO_SLOT, NO_SLOT, 1)
+[numthreads(16, 16, 1)]
+void CSPresetLabel(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= Width || (int)id.y >= Height) return;
+
+    float4 src = Src[id.xy];
+    if (!(Range[id.xy] > 0.5) || src.a < 0.01)
+    {
+        Out[id.xy] = float4(1.0, 1.0, 1.0, 1.0);
+        return;
+    }
+    float3 lab = LinearRGBToOklab(src.rgb);
+    float bestA = 3.402823e38, bestB = 3.402823e38;
+    int a = -1, b = -1;
+    for (int i = 0; i < SeedCount; i++)
+    {
+        float dist = WeightedDistance(lab, Seeds[i].xyz);
+        if (dist < bestA)
+        {
+            bestB = bestA; b = a;
+            bestA = dist; a = i;
+        }
+        else if (dist < bestB)
+        {
+            bestB = dist; b = i;
+        }
+    }
+    if (a < 0 || bestA > MaxDistance)
+    {
+        Out[id.xy] = float4(1.0, 1.0, 1.0, 1.0);
+        return;
+    }
+
+    int packed = UseAnchors != 0 ? ToIndex(Anchors[id.xy]) : NO_SEED;
+    int anchor = AnchorOf(packed);
+    int slotA = SlotOf(a, anchor);
+    int slotB = b >= 0 && bestB <= MaxDistance ? SlotOf(b, anchor) : NO_SLOT;
+    float weightA = 1.0;
+    if (b >= 0 && slotB != slotA)
+    {
+        // 2 つの種の垂直二等分面からの位置（種どうしの距離を 1 とする）。境目で 0、a の種の上で 0.5
+        float3 sa = Seeds[a].xyz, sb = Seeds[b].xyz;
+        float3 gap = float3((sa.x - sb.x) * LightnessWeight, (sa.y - sb.y) * ChromaWeight, (sa.z - sb.z) * ChromaWeight);
+        float t = (bestB * bestB - bestA * bestA) / (2.0 * max(dot(gap, gap), 1e-8));
+        weightA = 0.5 + 0.5 * smoothstep(0.0, max(BlendWidth, 1e-4), t);
+    }
+    Out[id.xy] = float4(slotA / 255.0, (weightA >= 1.0 ? slotA : slotB) / 255.0, weightA, (anchor < SeedCount ? packed : NO_SEED) / 255.0);
+}
+
+// 地図を 1 画素広げる。書き換えるのは全体の被覆の外（UV のすき間）でまだ枠の無い画素だけ。
+// 被覆の中の範囲外へ広げると、範囲に入れていない隣のパーツまで色が変わる。
+// すき間へ広げるのは、ミップで縮めたときに元の色がにじまないようにするため
+[numthreads(16, 16, 1)]
+void CSPresetDilate(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= Width || (int)id.y >= Height) return;
+
+    int2 p = int2(id.xy);
+    float4 label = LabelsIn[p];
+    if (ToIndex(label.r) == NO_SLOT && !(Coverage[p] > 0.5))
+    {
+        // 近傍の枠が分かれていても結果が毎回同じになるよう、決まった順に見て最初の枠を写す
+        bool found = false;
+        for (int dy = -1; dy <= 1 && !found; dy++)
+        {
+            for (int dx = -1; dx <= 1 && !found; dx++)
+            {
+                int2 q = p + int2(dx, dy);
+                if (q.x < 0 || q.y < 0 || q.x >= Width || q.y >= Height) continue;
+                float4 neighbor = LabelsIn[q];
+                if (ToIndex(neighbor.r) == NO_SLOT) continue;
+                label = neighbor;
+                found = true;
+            }
+        }
+    }
+    Out[id.xy] = label;
+}
+
+// 地図から枠 Slot の重み（0〜1）を取り出す。Slot が負なら、どれかの枠に入っている重み
+[numthreads(16, 16, 1)]
+void CSPresetExtract(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= Width || (int)id.y >= Height) return;
+
+    float4 label = LabelsIn[int2(id.xy)];
+    int slot1 = ToIndex(label.r);
+    int slot2 = ToIndex(label.g);
+    float w1 = saturate(label.b);
+    bool hit1 = Slot < 0 ? slot1 != NO_SLOT : slot1 == Slot;
+    bool hit2 = Slot < 0 ? slot2 != NO_SLOT : slot2 == Slot;
+    // 枠1 と枠2 が同じなら重みは 1（b = 1 で書いている）なので、足しても 1 を超えない
+    OutMask[id.xy] = saturate((hit1 ? w1 : 0.0) + (hit2 && slot2 != slot1 ? 1.0 - w1 : 0.0));
+}
+
+// 範囲の中の画素に、いちばん近い種の番号 / 255 を書く（島ごとに種を数える用）。範囲の外・遠い画素は NO_SEED
+[numthreads(16, 16, 1)]
+void CSPresetSeed(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= Width || (int)id.y >= Height) return;
+
+    float4 src = Src[id.xy];
+    int best = -1;
+    float bestDistance = 3.402823e38;
+    if (Range[id.xy] > 0.5 && src.a >= 0.01)
+    {
+        float3 lab = LinearRGBToOklab(src.rgb);
+        for (int i = 0; i < SeedCount; i++)
+        {
+            float dist = WeightedDistance(lab, Seeds[i].xyz);
+            if (dist < bestDistance)
+            {
+                bestDistance = dist;
+                best = i;
+            }
+        }
+    }
+    OutMask[id.xy] = (best >= 0 && bestDistance <= MaxDistance ? best : NO_SEED) / 255.0;
+}
+
+// 塗った島のマスクが 0.5 より大きい画素に、基準と端を詰めた値 Anchor / 255 を書く。ほかの画素は今の値のまま
+[numthreads(16, 16, 1)]
+void CSPresetStampAnchor(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= Width || (int)id.y >= Height) return;
+    if (Stamp[id.xy] > 0.5) OutMask[id.xy] = Anchor / 255.0;
+}
+
+// 陰影の座標（C# の PresetSplit.Embed と同じ式）。明るさは対数、色味は明るさで割った値
+float3 Embed(float3 lab)
+{
+    float l = max(lab.x, 0.0);
+    float k = ReferenceLightness / max(l, ShadeFloor);
+    return float3(ShadeSigma * log(l + 0.05), lab.y * k, lab.z * k);
+}
+
+// 陰影の座標の明るさ（Embed の x）
+float EmbedLightness(float l)
+{
+    return ShadeSigma * log(max(l, 0.0) + 0.05);
+}
+
+// 明るさの上の方の頭打ち。knee（この画素で基準の種が移る明るさ）より明るい所は、上がり方を少しずつ弱めて、
+// knee と白の間の SHOULDER_ROOM の所に近づける。
+// 陰影の座標は明るさを比で動かすので、暗い色を明るい色へ変えると、種より明るい所（しわの明るい所など）が 1 を超えて
+// 真っ白に飛び、明るさ 1 では色味を持てないので色も消える。1 で切り詰めると、飛んだ所が平らな白の塊になる。
+// 上限を白の近く（0.98 など）の固定値にしないのは、明るさ 0.95 あたりでも色味はほとんど持てず、白っぽく見えるため。
+// knee で傾きが 1 なので、種の色と、種より暗い側（影）は変わらない。knee がほぼ白のときは、詰める幅が無いので何もしない。
+// 詰めた結果は、元の画素の明るさ（original）と詰める前の明るさの小さい方より下げない。下げると、明るさの近い色へ変えるときにも
+// ハイライトや白っぽい柄が元より暗くなり、白に飛ぶ心配の無い所までコントラストが落ちる
+#define SHOULDER_ROOM 0.5
+// knee の上限の下限。基準の種が枠の代表の種より明るいと、knee（基準の種の移る先）が 1 を超えて頭打ちが効かなくなるので、
+// 枠の目標の明るさで押さえる。ただし目標が暗くても KNEE_LIMIT までは押さえない（白に飛ばない明るさの所は詰めない）
+#define KNEE_LIMIT 0.85
+float ShoulderEmbedded(float ex, float knee, float original)
+{
+    float l = exp(ex / ShadeSigma) - 0.05;
+    float room = SHOULDER_ROOM * (1.0 - knee);
+    if (l <= knee || room <= 1e-3) return ex;
+    l = knee + room * (1.0 - exp(-(l - knee) / room));
+    return max(ShadeSigma * log(l + 0.05), min(ex, original));
+}
+
+float3 Unembed(float3 e)
+{
+    float l = max(exp(e.x / ShadeSigma) - 0.05, 0.0);
+    float k = max(l, ShadeFloor) / ReferenceLightness;
+    return float3(l, e.y * k, e.z * k);
+}
+
+// 地図の枠に入る画素の色を、枠の色へ変える: 陰影の座標で、島の中は島の基準の枠の変え方（もう一方の端とはつなぐ）、
+// 島の基準が無い画素は種ごとの枠の変え方を種との近さの逆数の 2 乗で平均して、どれかの枠に入る重みだけ掛ける。
+// 以下の重みの話は、島の基準が無い画素の経路のもの。
+// 枠ごとにマスクを取り出して明るさを枠の中の範囲で引き伸ばすと、なめらかなグラデーションが途中で別の枠に切り替わる所で
+// 明るさと色が跳ね、絵の筋に沿ったまだらになる。重みは色に対して連続なので、どこでも跳ねない。
+// 重みをガウス（幅固定）にしないのは、離れた 2 色の間のグラデーションで切り替わりが急になるから（逆数の 2 乗は 2 色の間いっぱいを使う）。
+// ずれを Oklab のまま足さないのは、白を濃い色にするような大きな変更で、影の明るさが一律に下がって黒くつぶれるから（陰影の座標なら明るさは比で変わる）。
+// 色味を足し算にしないのは、色味のある種を無彩色へ寄せると、種より色の薄い所が引きすぎて反対の色味（紫なら緑）に振れるから。
+// 色相を回して彩度を比で変えれば、無彩色へ寄せたときはどの画素も無彩色へ縮む
+[numthreads(16, 16, 1)]
+void CSPresetOffset(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= Width || (int)id.y >= Height) return;
+
+    float4 src = Src[id.xy];
+    float4 label = LabelsIn[int2(id.xy)];
+    int slot1 = ToIndex(label.r);
+    int slot2 = ToIndex(label.g);
+    float w1 = saturate(label.b);
+    float amount = saturate((slot1 != NO_SLOT ? w1 : 0.0) + (slot2 != NO_SLOT && slot2 != slot1 ? 1.0 - w1 : 0.0));
+    if (amount <= 0.0 || SeedCount <= 0)
+    {
+        Out[id.xy] = src;
+        return;
+    }
+
+    float3 lab = LinearRGBToOklab(src.rgb);
+    int packed = ToIndex(label.a);
+    int anchor = AnchorOf(packed);
+    int farEnd = FarEndOf(packed);
+    float3 map = 0.0;
+    float2 bias = 0.0;
+    float total = 0.0;
+    // 陰影の暗さの基準の明るさ（陰影の座標）。変え方と同じ種・同じ重みで決める
+    float reference = 0.0;
+    // 枠の目標の Oklab の明るさ（頭打ちの knee を押さえるのに使う）。変え方と同じ種・同じ重みで混ぜる
+    float targetLightness = 0.0;
+    // 島の中は、島の基準の種の枠の変え方 1 つで変える。種ごとの重みで混ぜると、1 つの島のグラデーションが別の枠に分かれ、
+    // 元の絵の細かい揺れ（ラメの点など）が枠の境目で行き来して、大きな色の差のざらつきになる
+    if (anchor != NO_SEED && anchor < SeedCount)
+    {
+        int anchorSlot = (int)round(Seeds[anchor].w);
+        if (anchorSlot >= 0 && anchorSlot < 16)
+        {
+            map = SlotMaps[anchorSlot].xyz;
+            bias = SlotBiases[anchorSlot].xy;
+            targetLightness = SlotBiases[anchorSlot].z;
+            reference = EmbedLightness(Seeds[anchor].x);
+            total = 1.0;
+            // もう一方の端があれば、画素の明るさが端から基準までのどこにあるかで、端の枠の変え方から基準の枠の変え方へつなぐ
+            // （1 つの布のグラデーションを、2 色のグラデーションとして残す。基準より端と逆側は基準、端より先は端のまま。端は明るい側のこともある）
+            int endSlot = farEnd != NO_SEED && farEnd < SeedCount ? (int)round(Seeds[farEnd].w) : -1;
+            if (endSlot >= 0 && endSlot < 16 && endSlot != anchorSlot)
+            {
+                // t は Oklab の明るさで測り、両端をなだらかにする。陰影の座標の対数の明るさで測ると、見た目の明るさで描いたグラデーションでは
+                // 暗い側で t が速く進む。端をなだらかにしないと、暗い端・基準のまま変わらない所との境目が角になって線に見える
+                // 目標の明るさの差が元の差の MAX_BRIDGE_GAIN 倍を超える島は、つなぐ幅を中央から広げる。広げないと、元の少しの明暗が
+                // 大きな明るさの差に引き伸ばされて、2 色がぱきっと分かれる。広げたぶん端・基準の所は相手の色が少し混ざる
+                float span = Seeds[anchor].x - Seeds[farEnd].x;
+                float safeSpan = abs(span) < 1e-5 ? (span < 0.0 ? -1e-5 : 1e-5) : span;
+                float targetSpan = abs(SlotBiases[anchorSlot].z - SlotBiases[endSlot].z);
+                float widen = max(1.0, targetSpan / (MAX_BRIDGE_GAIN * abs(safeSpan)));
+                float middle = 0.5 * (Seeds[anchor].x + Seeds[farEnd].x);
+                // t は島の中でぼかした明るさで測る。画素ごとの明るさで測ると、星空の柄のような細かい明暗がそのまま 2 色のまだらになる。
+                // 色の濃淡そのもの（map を掛ける lab）は元の画素のままなので、陰影や柄の明暗は残る
+                float t = smoothstep(0.0, 1.0, saturate(0.5 + (BridgeLightness[id.xy] - middle) / (safeSpan * widen)));
+                map = lerp(SlotMaps[endSlot].xyz, map, t);
+                bias = lerp(SlotBiases[endSlot].xy, bias, t);
+                targetLightness = lerp(SlotBiases[endSlot].z, targetLightness, t);
+                reference = lerp(EmbedLightness(Seeds[farEnd].x), reference, t);
+            }
+        }
+    }
+    if (total <= 0.0)
+    {
+        for (int i = 0; i < SeedCount; i++)
+        {
+            float d = WeightedDistance(lab, Seeds[i].xyz);
+            float w = 1.0 / max(d * d, 1e-10);
+            int slot = SlotOf(i, anchor);
+            if (slot >= 0 && slot < 16)
+            {
+                map += w * SlotMaps[slot].xyz;
+                bias += w * SlotBiases[slot].xy;
+                targetLightness += w * SlotBiases[slot].z;
+            }
+            reference += w * EmbedLightness(Seeds[i].x);
+            total += w;
+        }
+    }
+    map /= total;
+    bias /= total;
+    targetLightness /= total;
+    reference /= total;
+    float3 e = Embed(lab);
+    float2 mapped = float2(map.y * e.y - map.z * e.z, map.y * e.z + map.z * e.y) + bias;
+    // 陰影の暗さは、基準の種より暗い所の、基準からの離れ方（陰影の座標）を倍にする。基準より明るい所と基準の色そのものは変えない
+    // （基準で 0 なので、明るさの変わり方は基準の所でつながる）。陰影の座標で比を変えるので、暗い所ほど強く効き、黒へは届かない
+    float deeper = min(e.x - reference, 0.0) * (ShadowDepth - 1.0);
+    float knee = max(exp((reference + amount * map.x) / ShadeSigma) - 0.05, 0.0);
+    knee = min(knee, max(targetLightness, KNEE_LIMIT));
+    float3 shifted = Unembed(float3(ShoulderEmbedded(e.x + amount * (map.x + deeper), knee, e.x), lerp(e.yz, mapped, amount)));
+    float3 recolored = SRGBToLinear(OklchToSRGBGamutMapped(OklabToOklch(shifted)));
+    // ガンマは普通の編集と同じく、変えたあとの線形 RGB に掛ける（不透明度で混ぜる前）。
+    // 効きは amount（枠の重み）で弱める。そのまま掛けると、枠の無い色との境目で amount が 0 になる手前まで全部効き、
+    // amount = 0 の画素（元の色のまま）との間が段差になる
+    float gamma = lerp(1.0, max(Gamma, 0.01), amount);
+    if (abs(gamma - 1.0) > 1e-6) recolored = pow(abs(recolored), gamma);
+    // 不透明度は線形 RGB で混ぜる（普通の編集の strength と同じ）。amount（枠の重み）と掛けないのは、amount は陰影の座標の中で既に効いているため
+    Out[id.xy] = float4(lerp(src.rgb, recolored, saturate(Strength)), src.a);
+}
+
+// 島の 2 色をつなぐ t に使う明るさを、同じ島（地図の a が同じ）の画素だけで 1 方向にぼかす（横と縦の 2 回で使う）。
+// 島の外の画素を混ぜないのは、隣のパーツの明るさで島の色の分かれ方が変わらないようにするため。
+// 島に入っていない画素はぼかさない（そこでは t を使わない）。
+// 半径が大きいときは間を空けて最大 2 × BLUR_TAPS + 1 点だけ読む。全部読むと 4096 で 1 画素あたり数百回になり、色のドラッグが重くなる。
+// BlurFromSrc は半径 0 で明るさを書き出すときだけ使う（ぼかしのたびに Oklab へ変換し直さない）
+[numthreads(16, 16, 1)]
+void CSPresetBridgeBlur(uint3 id : SV_DispatchThreadID)
+{
+    if ((int)id.x >= Width || (int)id.y >= Height) return;
+
+    int2 p = int2(id.xy);
+    int code = ToIndex(LabelsIn[p].a);
+    float own = BlurFromSrc != 0 ? LinearRGBToOklab(Src[p].rgb).x : BridgeIn[p];
+    if (code == NO_SEED)
+    {
+        OutMask[p] = own;
+        return;
+    }
+    float total = 0.0;
+    float count = 0.0;
+    // uint で割る: int の割り算は符号の扱いのぶん命令が増え、fxc が警告を出す（BlurRadius は 0 以上）
+    int stride = max(1, (int)(((uint)max(BlurRadius, 0) + (uint)(BLUR_TAPS - 1)) / (uint)BLUR_TAPS));
+    for (int i = -BlurRadius; i <= BlurRadius; i += stride)
+    {
+        int2 q = p + BlurStep * i;
+        if (q.x < 0 || q.y < 0 || q.x >= Width || q.y >= Height) continue;
+        if (ToIndex(LabelsIn[q].a) != code) continue;
+        total += BlurFromSrc != 0 ? LinearRGBToOklab(Src[q].rgb).x : BridgeIn[q];
+        count += 1.0;
+    }
+    OutMask[p] = count > 0.0 ? total / count : own;
+}

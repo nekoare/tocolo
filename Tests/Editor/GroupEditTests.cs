@@ -181,7 +181,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var (component, clicked, _, _, _) = MakeGroup();
 
-            ToolPanelOverlay.ApplyTargetColor(component, clicked, Color.green);
+            ToolPanelOverlay.ApplyTargetColor(component, clicked, Color.green, GradientTarget.Start);
 
             foreach (var e in component.edits)
             {
@@ -219,7 +219,7 @@ namespace Nekoare.ClickRecolor.Tests
         public void 削除は連結ごと消える()
         {
             var (component, clicked, _, _, _) = MakeGroup();
-            ToolPanelOverlay.ApplyTargetColor(component, clicked, Color.green);
+            ToolPanelOverlay.ApplyTargetColor(component, clicked, Color.green, GradientTarget.Start);
 
             ToolPanelOverlay.DeleteEdit(component, clicked);
 
@@ -261,7 +261,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var (component, bodyA, _, texA, _) = MakeAvatar();
             var edit = RecolorSceneTool.CreateEditFromHit(component, MakeHit(bodyA, texA), Color.red);
-            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.green);
+            ToolPanelOverlay.ApplyTargetColor(component, edit, Color.green, GradientTarget.Start);
             Assert.That(component.edits.Count, Is.EqualTo(1), "前提: 単独の編集");
 
             ToolPanelOverlay.ChangeScope(component, edit, ColorScope.WholeAvatar);
@@ -370,7 +370,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var (component, edit, member, _, _, _, _) = MakeSeedGroup();
 
-            ToolPanelOverlay.ApplyTargetColor(component, member, Color.green);
+            ToolPanelOverlay.ApplyTargetColor(component, member, Color.green, GradientTarget.Start);
 
             foreach (var e in new[] { edit, member })
             {

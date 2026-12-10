@@ -322,6 +322,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             member.gradientTipMode = anchor.gradientTipMode;
             member.gradientTipRotation = anchor.gradientTipRotation;
             member.gradientInitialized = anchor.gradientInitialized;
+            member.gradientBeforeMatch = anchor.gradientBeforeMatch;
+            member.decalBeforeMatch = anchor.decalBeforeMatch;
             member.boxPosition = anchor.boxPosition;
             member.boxRotation = anchor.boxRotation;
             member.boxSize = anchor.boxSize;

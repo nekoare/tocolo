@@ -75,10 +75,17 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>今スクロール領域にしているか（中身の素の高さ×倍率が Scene ビューに収まらない）</summary>
         private static bool UseScroll(float scale) => s_naturalHeight > 0f && s_naturalHeight > MaxContentHeightUnscaled(scale);
 
+        /// <summary>
+        /// 色バーを開いているか（Layout のときに決める）。開いている間は色パネルの中の履歴の行を出さない。
+        /// 見出しの［色バー］を押したイベントの途中で行が消えると、部品の数が Layout と食い違う
+        /// </summary>
+        private static bool s_colorBarOpenShown;
+
         public override void OnGUI()
         {
             ToolSession.DropPickToolsOnEscape(Event.current);
             if (containerWindow != null) s_viewHeight = containerWindow.position.height;
+            if (Event.current.type == EventType.Layout) s_colorBarOpenShown = ColorBarOverlay.IsOpen;
             float scale = OverlayScaler.CurrentScale(this, PanelWidth + ScrollBarWidth);
             // つまみのドラッグ中はスクロールの有無を切り替えない（切り替えの瞬間にレイアウトが変わって引っかかる）。離した後に反映する
             bool scroll = OverlayScaler.Dragging ? s_lastScroll : UseScroll(scale);
@@ -136,12 +143,16 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                         if (GUILayout.Button(Locales.Tr("Scene:Panel:ChangeTarget"), GUILayout.ExpandWidth(false))) ChangeTarget();
                     }
                 }
-                // 編集一覧と除外リスト（右寄せ。押すと別のオーバーレイを開閉する。同じ場所に出すので、片方を開くともう片方は閉じる）
+                // 操作・色バー・編集一覧・除外リスト（右寄せ。押すと別のオーバーレイを開閉する。編集一覧と除外リストは同じ場所に出すので、片方を開くともう片方は閉じる）
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     GUILayout.FlexibleSpace();
                     var component = root.GetComponent<ClickRecolor>();
                     var view = containerWindow as SceneView;
+                    bool hintOpen = HintOverlay.IsOpen;
+                    if (GUILayout.Toggle(hintOpen, Locales.Tr("Scene:Panel:Hints"), EditorStyles.miniButton, GUILayout.ExpandWidth(false)) != hintOpen) HintOverlay.IsOpen = !hintOpen;
+                    bool barOpen = ColorBarOverlay.IsOpen;
+                    if (GUILayout.Toggle(barOpen, Locales.Tr("Scene:Panel:ColorBar"), EditorStyles.miniButton, GUILayout.ExpandWidth(false)) != barOpen) ColorBarOverlay.IsOpen = !barOpen;
                     int edits = EditListOverlay.CountDecided(component);
                     bool listShown = EditListOverlay.IsShown(view);
                     string listLabel = edits > 0 ? Locales.Tr("Scene:Panel:EditListCount", edits) : Locales.Tr("Scene:Panel:EditList");
@@ -242,8 +253,10 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
                 using (new BlockScope(ColorBlockColor, "Scene:Panel:GroupColor"))
                 {
-                    if (edit == null) GUILayout.Label(Locales.Tr("Scene:Panel:NoPick"), EditorStyles.wordWrappedLabel);
-                    else DrawColorSection(component, edit);
+                    var preset = edit == null ? PresetEditRows.Find(component, ToolSession.CurrentPresetId) : null;
+                    if (edit != null) DrawColorSection(component, edit);
+                    else if (preset != null) DrawPresetSection(component, preset);
+                    else GUILayout.Label(Locales.Tr("Scene:Panel:NoPick"), EditorStyles.wordWrappedLabel);
                 }
 
                 // 削除はパネルの最後（ブロックの外）に置く。これより後に部品が無いので、このイベント内で部品の数が変わらない

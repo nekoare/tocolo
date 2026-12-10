@@ -23,11 +23,19 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
 
         /// <summary>
         /// 一覧の描画中に押されたボタンの処理は、描画が終わってから行う
-        /// （描画の途中で edits を直接書き換えると、後続の要素の描画と SerializedObject がずれるため）
+        /// （描画の途中で edits を直接書き換えると、後続の要素の描画と SerializedObject がずれるため）。
+        /// NonSerialized を外さないこと: スクリプトの読み込み直しで Unity は Editor の private な欄も控えて戻し、null の文字列は "" で戻る。
+        /// すると何も押していないのに「押された」と判定され、読み込み直し直後の描画で ExitGUI が走って GUI Error が出る
         /// </summary>
-        private string _selectRequestId;
-        private bool _deleteAllRequested;
-        private bool _deleteMissingRequested;
+        [System.NonSerialized] private string _selectRequestId;
+        [System.NonSerialized] private bool _deleteAllRequested;
+        [System.NonSerialized] private bool _deleteMissingRequested;
+        [System.NonSerialized] private string _presetToggledId;
+        [System.NonSerialized] private bool _presetToggledValue;
+        [System.NonSerialized] private string _presetRemoveId;
+
+        /// <summary>見出しの 1 行分の高さ。開いているときはこの下にプリセットの編集の行を足して見出しを伸ばす</summary>
+        private float _baseHeaderHeight;
 
         private void OnEnable()
         {
@@ -43,12 +51,13 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
             {
                 drawHeaderCallback = DrawEditListHeader,
                 drawElementCallback = DrawEditElement,
-                elementHeight = EditorGUIUtility.singleLineHeight + 4f,
+                elementHeight = RowHeight,
                 // 「アバター全体」の連結は先頭の編集だけを行にし、他は高さ 0 で隠す
                 elementHeightCallback = GetEditElementHeight,
                 onRemoveCallback = RemoveEditElement,
                 onReorderCallbackWithDetails = OnEditReordered,
             };
+            _baseHeaderHeight = _editList.headerHeight;
             ToolManager.activeToolChanged += Repaint;
         }
 
@@ -115,7 +124,7 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
             DrawAndroidCompressionWithHelp(_bakeCompressionAndroid, "Help:BakeCompressionAndroid");
             // 除外リスト（Scene のオーバーレイと同じ一覧。ここでも足し引きできる）
             DrawPropertyWithHelp(_excludedRenderers, new GUIContent(Locales.Tr("Inspector:ExcludedRenderers")), "Help:ExcludeList");
-            // 無料版では反映されないので、文言を分ける（レビュー指摘 2026-09-25）
+            // 体験版では反映されないので、文言を分ける
             EditorGUILayout.LabelField(
                 Locales.Tr(drawExportSection != null ? "Inspector:ApplyOnBuildHint" : "Inspector:ApplyOnBuildHint:Free"),
                 EditorStyles.miniLabel);
@@ -222,6 +231,17 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
 
         private void DrawEditListWithButtons(ClickRecolor component)
         {
+            // プリセットの編集は ReorderableList の要素にできない（edits の要素ではない）ので、見出しを行の分だけ伸ばしてその中に描く。
+            // 見出しより上に別に描くと、開け閉めの見出しと件数から離れて一覧の外に見える
+            _editList.headerHeight = _baseHeaderHeight + CountPresetRows(component) * RowHeight;
+            // 要素が 0 個のとき ReorderableList は elementHeight の高さで既定の「空」の案内を描く。
+            // 案内の文字を描かないだけだと空白の行が 1 行残るので、要素が 0 個のあいだだけ高さも詰める。
+            // 0 にはしない: ReorderableList が行の高さの控えを作り直すきっかけは「一覧全体の高さが前回と変わったこと」で、
+            // 0 だと「要素 0 個」と「要素が増えたが控えはまだ空」が同じ高さになり、増えた行が高さ 0 のまま描かれてつぶれる
+            bool emptyNotice = ShowsEmptyNotice(component);
+            bool collapseEmptyRow = !emptyNotice && _edits.arraySize == 0;
+            _editList.elementHeight = collapseEmptyRow ? 1f : RowHeight;
+            _editList.drawNoneElementCallback = emptyNotice ? null : (ReorderableList.DrawNoneElementCallback)DrawNoEmptyNotice;
             _editList.DoLayoutList();
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -238,7 +258,7 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
                         _deleteMissingRequested = true;
                     }
                 }
-                using (new EditorGUI.DisabledScope(component.edits.Count == 0))
+                using (new EditorGUI.DisabledScope(!CanDeleteAll(component)))
                 {
                     if (GUILayout.Button(Locales.Tr("Inspector:Edit:DeleteAll"), GUILayout.ExpandWidth(false))) _deleteAllRequested = true;
                 }
@@ -251,7 +271,7 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
         /// </summary>
         private void DrawCollapsedEditListHeader()
         {
-            var rect = GUILayoutUtility.GetRect(0f, _editList.headerHeight, GUILayout.ExpandWidth(true));
+            var rect = GUILayoutUtility.GetRect(0f, _baseHeaderHeight, GUILayout.ExpandWidth(true));
             if (Event.current.type == EventType.Repaint) HeaderStyle.Draw(rect, false, false, false, false);
             rect.xMin += 6f;
             rect.xMax -= 6f;
@@ -265,15 +285,16 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
         private static GUIStyle HeaderStyle => _headerStyle ?? (_headerStyle = new GUIStyle("RL Header"));
 
         /// <summary>
-        /// プロファイル（別のアバターへ移すファイル）の欄。読み込みは Scene 編集のパネルへのドロップで、
-        /// Inspector からは見えないので、やり方を 1 行で添える
+        /// プロファイル（別のアバターへ移すファイル）の欄。作るボタンと、読み込むドロップ先・［ファイルから読み込む］。
+        /// 読み込みを Scene 編集のパネルへのドロップだけにしないのは、ツールを始めないと読み込む場所が見えないため
         /// </summary>
         private static void DrawProfileSection(ClickRecolor component)
         {
             EditorGUILayout.Space(6);
             EditorGUILayout.LabelField(Locales.Tr("Inspector:Profile:Header"), EditorStyles.boldLabel);
             bool cannotEdit = EditorUtility.IsPersistent(component) || EditorApplication.isPlayingOrWillChangePlaymode;
-            using (new EditorGUI.DisabledScope(cannotEdit || Copy.CopyExporter.ListRows(component).Count == 0))
+            using (new EditorGUI.DisabledScope(cannotEdit
+                || (Copy.CopyExporter.ListRows(component).Count == 0 && Copy.CopyExporter.ListPresetRows(component).Count == 0)))
             {
                 var content = new GUIContent(Locales.Tr("Inspector:Copy:Export"), EditorGUIUtility.IconContent("SaveAs").image, Locales.Tr("Inspector:Copy:ExportTooltip"));
                 var previous = GUI.backgroundColor;
@@ -288,25 +309,102 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
                     EditorApplication.delayCall += () => Copy.CopyExportWindow.Open(component);
                 }
             }
+            using (new EditorGUI.DisabledScope(cannotEdit))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    var dropRect = GUILayoutUtility.GetRect(0f, 22f, GUILayout.ExpandWidth(true));
+                    if (!cannotEdit) Copy.CopyDropHandler.HandleDropArea(dropRect, component.gameObject);
+                    else GUI.Label(dropRect, Locales.Tr("Inspector:Profile:DropHere"), EditorStyles.centeredGreyMiniLabel);
+                    if (GUILayout.Button(Locales.Tr("Inspector:Profile:LoadFile"), GUILayout.ExpandWidth(false), GUILayout.Height(22f)))
+                    {
+                        var root = component.gameObject;
+                        EditorApplication.delayCall += () => Copy.CopyDropHandler.LoadFromFilePanel(root);
+                    }
+                }
+            }
             EditorGUILayout.LabelField(Locales.Tr("Inspector:Profile:Hint"), EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space(6);
         }
 
-        /// <summary>見出し: 左に「編集一覧」（押すと開け閉め）、右に色を決めた編集の件数</summary>
+        /// <summary>
+        /// 見出し: 1 行目の左に「編集一覧」（押すと開け閉め）、右に件数（パネルの［編集一覧(N)］と同じ数え方）。
+        /// 見出しが伸びていれば（開いていてプリセットの編集があるとき）、その下にプリセットの編集の行
+        /// </summary>
         private void DrawEditListHeader(Rect rect)
         {
             var component = (ClickRecolor)target;
-            // 色を決めた編集だけを数える（クリック直後の色未設定の編集は仮の状態なので数えない）
-            // 「アバター全体」の連結は 1 件と数える（先頭の編集だけ）
-            int decided = 0;
-            foreach (var e in component.edits) if (e != null && e.IsKept && EditGroups.IsHead(component, e)) decided++;
+            // ReorderableList も閉じたときの見出しも、渡す rect は見出しの高さから 2 引いた物
+            var titleRect = new Rect(rect.x, rect.y, rect.width, Mathf.Min(rect.height, _baseHeaderHeight - 2f));
             // 矢印の分だけ右へずらす（ずらさないと矢印が見出しの枠からはみ出す）
-            var foldRect = new Rect(rect.x + 10f, rect.y, rect.width - 10f, rect.height);
+            var foldRect = new Rect(titleRect.x + 10f, titleRect.y, titleRect.width - 10f, titleRect.height);
             bool expanded = EditListExpanded;
             bool next = EditorGUI.Foldout(foldRect, expanded, Locales.Tr("Inspector:Edits"), true);
             if (next != expanded) EditListExpanded = next;
             var countStyle = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleRight };
-            EditorGUI.LabelField(rect, Locales.Tr("Inspector:EditCount", decided), countStyle);
+            EditorGUI.LabelField(titleRect, Locales.Tr("Inspector:EditCount", EditListOverlay.CountDecided(component)), countStyle);
+
+            if (component.presetEdits == null) return;
+            float y = titleRect.yMax;
+            foreach (var preset in component.presetEdits)
+            {
+                if (preset == null) continue;
+                if (y + RowHeight > rect.yMax + 2f) break;
+                DrawPresetRow(new Rect(rect.x, y, rect.width, RowHeight), preset);
+                y += RowHeight;
+            }
+        }
+
+        /// <summary>編集一覧の 1 行の高さ（普通の編集の行もプリセットの行も同じ）</summary>
+        private static float RowHeight => EditorGUIUtility.singleLineHeight + 4f;
+
+        private static int CountPresetRows(ClickRecolor component)
+        {
+            if (component.presetEdits == null) return 0;
+            int count = 0;
+            foreach (var preset in component.presetEdits) if (preset != null) count++;
+            return count;
+        }
+
+        /// <summary>
+        /// プリセットの編集の 1 行: 有効トグル／名前／枠の色の見本／種類「プリセット」／×（外す）。列は普通の編集の行（DrawEditElement）にそろえる。
+        /// 押された操作はここでは書かず、HandleDeferredRequests で反映する
+        /// </summary>
+        private void DrawPresetRow(Rect rect, RecolorPresetEdit preset)
+        {
+            // 普通の編集の行は左にドラッグのつまみの幅があり、見出しより右から始まる。チェックの列をそろえる
+            const float indent = 14f;
+            const float gap = 4f;
+            const float toggleWidth = 16f;
+            const float modeWidth = 32f;
+            const float buttonWidth = 96f;
+            const float removeWidth = 18f;
+            float line = EditorGUIUtility.singleLineHeight;
+            float y = rect.y + (rect.height - line) * 0.5f;
+
+            var toggleRect = new Rect(rect.x + indent, y, toggleWidth, line);
+            // × は普通の行の［Scene で選ぶ］の列の右端に置き、種類はその列へはみ出してよい（「プリセット」は種類の列に入りきらない）
+            var removeRect = new Rect(rect.xMax - removeWidth, y, removeWidth, line);
+            float modeX = rect.xMax - buttonWidth - gap - modeWidth;
+            var modeRect = new Rect(modeX, y, Mathf.Max(0f, removeRect.x - gap - modeX), line);
+            float swatchesX = modeX - gap - EditRowInfo.PresetSwatchesWidth(preset);
+            var nameRect = new Rect(toggleRect.xMax + gap, y, Mathf.Max(0f, swatchesX - gap - (toggleRect.xMax + gap)), line);
+
+            EditorGUI.BeginChangeCheck();
+            bool enabled = EditorGUI.Toggle(toggleRect, preset.enabled);
+            if (EditorGUI.EndChangeCheck())
+            {
+                _presetToggledId = preset.id;
+                _presetToggledValue = enabled;
+            }
+            EditorGUI.LabelField(nameRect, EditRowInfo.PresetName(preset));
+            EditRowInfo.DrawPresetSwatches(preset, swatchesX, y, line);
+            EditorGUI.LabelField(modeRect, EditRowInfo.PresetModeLabel);
+            if (GUI.Button(removeRect, new GUIContent("×", Locales.Tr("Scene:EditList:PresetRemove")), EditRowInfo.RemoveButtonStyle)
+                && Event.current.button == 0)
+            {
+                _presetRemoveId = preset.id;
+            }
         }
 
         /// <summary>index の編集（serializedObject.Update 済みなので component.edits と並びが一致する）。範囲外は null</summary>
@@ -321,7 +419,7 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
         {
             var edit = GetEdit(index);
             if (edit != null && !EditGroups.IsHead((ClickRecolor)target, edit)) return 0f;
-            return EditorGUIUtility.singleLineHeight + 4f;
+            return RowHeight;
         }
 
         /// <summary>serialized の edits で、groupId が同じ要素の添字（並び順）</summary>
@@ -441,7 +539,9 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
             }
 
             EditorGUI.BeginChangeCheck();
-            string newName = EditorGUI.TextField(nameRect, nameProp.stringValue);
+            // 自動で付いた「編集N」はパーツの名前で見せる（書き換えたときだけ保存する）
+            var shownEdit = GetEdit(index);
+            string newName = EditorGUI.TextField(nameRect, shownEdit != null ? EditRowInfo.DisplayName(shownEdit) : nameProp.stringValue);
             if (EditorGUI.EndChangeCheck())
             {
                 // 名前も有効トグルと同じく連結の全編集に揃える（連結は同じ設定を持つ約束）
@@ -539,6 +639,22 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
                 GUIUtility.ExitGUI();
             }
 
+            // プリセットの編集は serializedObject でなく Scene の小窓と同じ PresetEditRows で component へ直接書く（id で引き直し・取り消しの名前も共通）。
+            // 描画の途中で直接書くと、後の ApplyModifiedProperties が Update 時点の古い presetEdits で上書きするので、必ず Apply の後で書く
+            if (_presetToggledId != null || _presetRemoveId != null)
+            {
+                string toggledId = _presetToggledId, removeId = _presetRemoveId;
+                _presetToggledId = null;
+                _presetRemoveId = null;
+                bool changed = toggledId != null && PresetEditRows.SetEnabled(component, toggledId, _presetToggledValue);
+                changed |= removeId != null && PresetEditRows.Remove(component, removeId);
+                if (changed)
+                {
+                    SceneView.RepaintAll();
+                    Repaint();
+                }
+            }
+
             if (_deleteMissingRequested)
             {
                 _deleteMissingRequested = false;
@@ -564,9 +680,7 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
                 {
                     // パネルで選ばれている編集がこのコンポーネントのものなら選択も外す（他のアバターの選択は残す）
                     bool currentIsHere = component.FindEdit(ToolSession.CurrentEditId) != null;
-                    Undo.RecordObject(component, "Tocolo: すべての編集を削除");
-                    component.edits.Clear();
-                    EditorUtility.SetDirty(component);
+                    DeleteAll(component);
                     if (currentIsHere) ToolSession.CurrentEditId = null;
                 }
                 // モーダルダイアログの後は IMGUI のレイアウトが崩れるので、このイベントの描画を打ち切る
@@ -575,9 +689,29 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
         }
 
         /// <summary>
-        /// 種の Renderer のメッシュが Read/Write 無効な編集があれば、その Renderer 名を「, 」区切りで返す（重複は 1 回）。無ければ null。
-        /// 島の再計算にメッシュの読み取りが要るので、無効だとその編集はプレビューに効かない
+        /// 一覧が空という案内を出すか。プリセットの編集の行が出ているあいだは出さない
+        /// （行のすぐ下に「空」と出て、件数とも食い違って読める）
         /// </summary>
+        internal static bool ShowsEmptyNotice(ClickRecolor component) => CountPresetRows(component) == 0;
+
+        private static void DrawNoEmptyNotice(Rect rect) { }
+
+        /// <summary>［すべて削除］を押せるか。普通の編集かプリセットの編集のどちらかがあれば押せる</summary>
+        internal static bool CanDeleteAll(ClickRecolor component) =>
+            component != null
+            && ((component.edits != null && component.edits.Count > 0)
+                || (component.presetEdits != null && component.presetEdits.Count > 0));
+
+        /// <summary>普通の編集とプリセットの編集をすべて消す。取り消し 1 回で両方戻る</summary>
+        internal static void DeleteAll(ClickRecolor component)
+        {
+            if (component == null) return;
+            Undo.RecordObject(component, "Tocolo: すべての編集を削除");
+            component.edits?.Clear();
+            component.presetEdits?.Clear();
+            EditorUtility.SetDirty(component);
+        }
+
         /// <summary>編集の種の Renderer のうち、メッシュの Read/Write が無効なもののメッシュ（重複なし）</summary>
         private static List<Mesh> FindUnreadableMeshes(ClickRecolor component)
         {
@@ -592,6 +726,10 @@ namespace Nekoare.ClickRecolor.Editor.Inspector
             return result;
         }
 
+        /// <summary>
+        /// 種の Renderer のメッシュが Read/Write 無効な編集があれば、その Renderer 名を「, 」区切りで返す（重複は 1 回）。無ければ null。
+        /// 島の再計算にメッシュの読み取りが要るので、無効だとその編集はプレビューに効かない
+        /// </summary>
         private static string FindUnreadableRendererNames(ClickRecolor component)
         {
             List<string> names = null;

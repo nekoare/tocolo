@@ -25,6 +25,90 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             };
         }
 
+        /// <summary>プリセットの編集の行の種類（普通の編集の行の種類と同じ列に出す）</summary>
+        internal static string PresetModeLabel => Locales.Tr("Inspector:Edit:Preset");
+
+        /// <summary>
+        /// 一覧・報告に出す編集の名前。自動で付く「編集N」や空の名前なら、クリックしたパーツの名前を出す。
+        /// 保存している名前を書き換えないのは、自分で付けた名前と見分けが付かなくなるため（表示のたびに作る）
+        /// </summary>
+        internal static string DisplayName(RecolorEdit edit)
+        {
+            if (edit == null) return string.Empty;
+            if (!IsAutoName(edit.name)) return edit.name;
+            if (edit.seedRenderer != null) return edit.seedRenderer.name;
+            return string.IsNullOrEmpty(edit.name) ? Locales.Tr("Scene:EditList:Unnamed") : edit.name;
+        }
+
+        /// <summary>ClickRecolor が付ける「編集N」（言語を問わず日本語で付く）か空か</summary>
+        private static bool IsAutoName(string name) =>
+            string.IsNullOrEmpty(name) || System.Text.RegularExpressions.Regex.IsMatch(name, "^編集[0-9]+$");
+
+        /// <summary>
+        /// プリセットの編集の行の名前。適用先の先頭の名前（ほかにもあれば「ほかN」を付ける）。
+        /// 保存している名前を使わないのは、当てたときの言語の書き方で残り、当て直しで適用先が変わっても古いままになるため
+        /// </summary>
+        internal static string PresetName(RecolorPresetEdit preset)
+        {
+            if (preset == null) return Locales.Tr("Scene:EditList:Unnamed");
+            GameObject first = null;
+            int count = 0;
+            if (preset.targets != null)
+            {
+                foreach (var t in preset.targets)
+                {
+                    if (t == null) continue;
+                    if (first == null) first = t;
+                    count++;
+                }
+            }
+            if (first == null) return string.IsNullOrEmpty(preset.name) ? Locales.Tr("Scene:EditList:Unnamed") : preset.name;
+            return count == 1 ? first.name : Locales.Tr("Scene:EditList:PresetNameMore", first.name, count - 1);
+        }
+
+        /// <summary>
+        /// 種類の列の幅。普通の編集の行もプリセットの行もこの幅にする（行ごとに変えると、色見本と種類の列が行ごとにずれる）。
+        /// 「プリセット」が入る幅にするので、言語によって min より広がる
+        /// </summary>
+        internal static float ModeColumnWidth(float min) =>
+            Mathf.Max(min, EditorStyles.miniLabel.CalcSize(new GUIContent(PresetModeLabel)).x);
+
+        /// <summary>
+        /// 行の［×］。miniButton のままだと左右の余白で 18px 幅の中の「×」が欠けるので、余白を無くした形にする
+        /// </summary>
+        internal static GUIStyle RemoveButtonStyle =>
+            s_removeButtonStyle ?? (s_removeButtonStyle = new GUIStyle(EditorStyles.miniButton)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                padding = new RectOffset(0, 0, 0, 0),
+            });
+
+        private static GUIStyle s_removeButtonStyle;
+
+        private const float PresetSwatchesMaxWidth = 80f;
+        private const float PresetSlotSwatchWidth = 8f;
+
+        /// <summary>プリセットの編集の枠の色の見本を並べたときの幅（枠が多いと 1 つずつ細くして最大幅に収める）</summary>
+        internal static float PresetSwatchesWidth(RecolorPresetEdit preset)
+        {
+            int slots = preset?.slotColors != null ? preset.slotColors.Count : 0;
+            return slots > 0 ? Mathf.Min(PresetSlotSwatchWidth, PresetSwatchesMaxWidth / slots) * slots : 0f;
+        }
+
+        /// <summary>枠の色の見本を、x から 1 行の高さ line に並べて描く（幅は PresetSwatchesWidth）</summary>
+        internal static void DrawPresetSwatches(RecolorPresetEdit preset, float x, float y, float line)
+        {
+            if (Event.current.type != EventType.Repaint || preset?.slotColors == null) return;
+            int slots = preset.slotColors.Count;
+            if (slots == 0) return;
+            float each = PresetSwatchesWidth(preset) / slots;
+            for (int i = 0; i < slots; i++)
+            {
+                var c = preset.slotColors[i];
+                EditorGUI.DrawRect(new Rect(x + i * each, y + 3f, each, line - 6f), new Color(c.r, c.g, c.b, 1f));
+            }
+        }
+
         /// <summary>
         /// 行（members は連結の全編集。単独ならその編集だけ）の警告の説明。無ければ null。
         /// usedTextures はアバター内のマテリアルが使っているメインテクスチャ（null ならテクスチャの使われ方は見ない）
