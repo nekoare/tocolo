@@ -5,63 +5,24 @@ using UnityEngine;
 namespace Nekoare.ClickRecolor.Tests
 {
     /// <summary>
-    /// 色バーの幅の配分（ColorBarLayout.Fit）のテスト。数は色見本の枠の数
+    /// 色バーの幅の配分（ColorBarLayout）のテスト。数は色見本の枠の数
     /// </summary>
     public class ColorBarLayoutTests
     {
-        private static void AssertFit(int available, int avatar, int recent, int expectedAvatar, int expectedRecent)
-        {
-            var counts = ColorBarLayout.Fit(available, avatar, recent);
-            Assert.That(counts.avatar, Is.EqualTo(expectedAvatar), "アバターの色");
-            Assert.That(counts.recent, Is.EqualTo(expectedRecent), "最近使った色");
-        }
+        [Test]
+        public void 最近使った色は収まるならそのまま出す() => Assert.That(ColorBarLayout.FitRecent(30, 12), Is.EqualTo(12));
 
         [Test]
-        public void 収まるならそのまま() => AssertFit(30, 8, 12, 8, 12);
+        public void 最近使った色は枠が足りなければ枠の数まで減らす() => Assert.That(ColorBarLayout.FitRecent(8, 12), Is.EqualTo(8));
 
         [Test]
-        public void ちょうど収まるなら減らさない() => AssertFit(20, 8, 12, 8, 12);
+        public void 最近使った色は4つまでしか減らさない() => Assert.That(ColorBarLayout.FitRecent(2, 12), Is.EqualTo(4));
 
         [Test]
-        public void 足りなければ最近使った色から減らす() => AssertFit(16, 8, 12, 8, 8);
+        public void もともと少ない最近使った色は増やさない() => Assert.That(ColorBarLayout.FitRecent(1, 2), Is.EqualTo(2));
 
         [Test]
-        public void 最近使った色は4つまでしか減らさない() => AssertFit(10, 8, 12, 6, 4);
-
-        [Test]
-        public void アバターの色も4つまでしか減らさない() => AssertFit(3, 8, 12, 4, 4);
-
-        [Test]
-        public void もともと少ない色は増やさない() => AssertFit(1, 2, 1, 2, 1);
-
-        [Test]
-        public void 使える枠が負でも例外を出さない() => AssertFit(-5, 8, 12, 4, 4);
-
-        private static void AssertDecide(int slots, int avatarColors, int recentColors, int expectedAvatar, int expectedMore, int expectedRecent)
-        {
-            var shown = ColorBarLayout.Decide(slots, avatarColors, recentColors);
-            Assert.That(shown.avatar, Is.EqualTo(expectedAvatar), "アバターの色");
-            Assert.That(shown.avatarMore, Is.EqualTo(expectedMore), "出していないアバターの色の数");
-            Assert.That(shown.recent, Is.EqualTo(expectedRecent), "最近使った色");
-        }
-
-        [Test]
-        public void 収まるなら色を全部出す() => AssertDecide(100, 8, 12, 8, 0, 12);
-
-        [Test]
-        public void アバターの色が13色以上なら_12色と残りの数を出す() => AssertDecide(100, 15, 3, 12, 3, 3);
-
-        [Test]
-        public void アバターの色を減らすときは_枠の1つを残りの数に使う() => AssertDecide(11, 8, 12, 6, 2, 4);
-
-        [Test]
-        public void アバターの色が13色以上で減らすときも_枠の1つを残りの数に使う() => AssertDecide(8, 15, 12, 3, 12, 4);
-
-        [Test]
-        public void 使える枠が負でも_下限の数を出す() => AssertDecide(-5, 8, 12, 3, 5, 4);
-
-        [Test]
-        public void 色が無ければ何も出さない() => AssertDecide(10, 0, 0, 0, 0, 0);
+        public void 使える枠が負でも_最近使った色は下限の数を出す() => Assert.That(ColorBarLayout.FitRecent(-5, 12), Is.EqualTo(4));
 
         [Test]
         public void 幅に入る枠の数は_枠のあいだのすき間も数える()

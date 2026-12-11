@@ -64,6 +64,7 @@ float ShadeSigma;
 float Strength;               // 不透明度（0 で元の色、1 で枠の色まで）
 float Gamma;                  // 変えたあとの線形 RGB に掛けるガンマ（1 で変えない）
 float ShadowDepth;            // 陰影の暗さ（種より暗い所の暗くなり方の倍率。1 で変えない）
+float SmudgeSuppression;      // 黒ずみを抑える強さ（0 で抑えない）
 float ShadeFloor;
 // CSPresetOffset: Islands を読むか（読まないときは上書きなし。UseAnchors と同じく、1×1 のテクスチャを渡すだけでは足りない）
 int UseIslands;
@@ -413,7 +414,11 @@ void CSPresetOffset(uint3 id : SV_DispatchThreadID)
     float2 mapped = float2(map.y * e.y - map.z * e.z, map.y * e.z + map.z * e.y) + bias;
     // 陰影の暗さは、基準の種より暗い所の、基準からの離れ方（陰影の座標）を倍にする。基準より明るい所と基準の色そのものは変えない
     // （基準で 0 なので、明るさの変わり方は基準の所でつながる）。陰影の座標で比を変えるので、暗い所ほど強く効き、黒へは届かない
-    float deeper = min(e.x - reference, 0.0) * (ShadowDepth - 1.0);
+    // 黒ずみを抑える: 目標が種より明るい枠では、暗くなり方に「種の明るさ ÷ 目標の明るさ」（陰影の座標の比）を掛ける。
+    // 比のまま明るくすると、暗い色の小さな濃淡が明るさの比の分だけ広がり、明るい布に灰色の筋（黒ずみ）が残るため。
+    // 掛けると元の絵の明るさの差がそのまま残る。目標が暗い・同じ枠は 1（今の比のまま）
+    float ease = lerp(1.0, min(exp(-amount * map.x / ShadeSigma), 1.0), SmudgeSuppression);
+    float deeper = min(e.x - reference, 0.0) * (ShadowDepth * ease - 1.0);
     float knee = max(exp((reference + amount * map.x) / ShadeSigma) - 0.05, 0.0);
     knee = min(knee, max(targetLightness, KNEE_LIMIT));
     float3 shifted = Unembed(float3(ShoulderEmbedded(e.x + amount * (map.x + deeper), knee, e.x), lerp(e.yz, mapped, amount)));

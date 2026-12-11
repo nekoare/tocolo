@@ -34,6 +34,21 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             return Unembed(new Vector3(e.x + map.x, y, z), referenceLightness);
         }
 
+        /// <summary>
+        /// 島の基準 anchor の明るさ違いの種 seed を、基準の枠の変え方で描いた色（CSPresetOffset の陰影の暗さ・黒ずみを抑えるを掛ける）。
+        /// 頭打ちは掛けない: 基準より暗い種では、頭打ちの境（基準の移る先）より下なので効かない
+        /// </summary>
+        internal static Vector3 ShownUnder(Vector3 seed, Vector3 anchor, Vector4 map, Vector4 bias, float referenceLightness, float shadowDepth, float smudgeSuppression)
+        {
+            var e = PresetSplit.Embed(seed, referenceLightness);
+            float reference = PresetSplit.Embed(anchor, referenceLightness).x;
+            float ease = Mathf.Lerp(1f, Mathf.Min(Mathf.Exp(-map.x / PresetSplit.ShadeSigma), 1f), smudgeSuppression);
+            float deeper = Mathf.Min(e.x - reference, 0f) * (shadowDepth * ease - 1f);
+            float y = map.y * e.y - map.z * e.z + bias.x;
+            float z = map.y * e.z + map.z * e.y + bias.y;
+            return Unembed(new Vector3(e.x + map.x + deeper, y, z), referenceLightness);
+        }
+
         /// <summary>PresetSplit.Embed の逆（PresetLabel.compute の Unembed と同じ式）</summary>
         internal static Vector3 Unembed(Vector3 embedded, float referenceLightness)
         {
@@ -100,21 +115,26 @@ namespace Nekoare.ClickRecolor.Editor.Preset
         /// 1 つ目・2 つ目の基準に近い種が無い・2 つ目の基準が枠に入っていなければ null（効かない）。端は付け直せなければ無いものとする
         /// </summary>
         internal static IslandOverride? Resolve(RecolorPresetIslandJoin join, IReadOnlyList<Vector3> seeds, IReadOnlyList<int> seedSlots,
-            IReadOnlyList<Vector4> slotMaps, IReadOnlyList<Vector4> slotBiases, float lightnessWeight, float chromaWeight, float referenceLightness)
+            IReadOnlyList<Vector4> slotMaps, IReadOnlyList<Vector4> slotBiases, float lightnessWeight, float chromaWeight, float referenceLightness,
+            float shadowDepth = 1f, float smudgeSuppression = 0f)
         {
             if (seeds == null || seedSlots == null || slotMaps == null || slotBiases == null) return null;
             int Near(Vector3 color) => PresetSplit.Nearest(color, seeds, lightnessWeight, chromaWeight, PresetSplit.NearDistance);
-            bool TryShown(int seed, out Vector3 shown)
+            bool TryShown(int seed, out Vector3 shown, int via = -1)
             {
-                int slot = seed < seedSlots.Count ? seedSlots[seed] : -1;
+                int slotSeed = via >= 0 ? via : seed;
+                int slot = slotSeed < seedSlots.Count ? seedSlots[slotSeed] : -1;
                 bool ok = slot >= 0 && slot < slotMaps.Count && slot < slotBiases.Count;
-                shown = ok ? Shown(seeds[seed], slotMaps[slot], slotBiases[slot], referenceLightness) : default;
+                if (!ok) shown = default;
+                else if (via >= 0 && via != seed) shown = ShownUnder(seeds[seed], seeds[via], slotMaps[slot], slotBiases[slot], referenceLightness, shadowDepth, smudgeSuppression);
+                else shown = Shown(seeds[seed], slotMaps[slot], slotBiases[slot], referenceLightness);
                 return ok;
             }
 
             int fromAnchor = Near(join.fromAnchor);
             int toAnchor = Near(join.toAnchor);
-            if (fromAnchor < 0 || toAnchor < 0 || !TryShown(toAnchor, out var toAnchorShown)) return null;
+            int toVia = join.hasToVia ? Near(join.toVia) : -1;
+            if (fromAnchor < 0 || toAnchor < 0 || !TryShown(toAnchor, out var toAnchorShown, toVia)) return null;
 
             Vector3? fromEnd = null;
             int fromEndSeed = join.hasFromEnd ? Near(join.fromEnd) : -1;

@@ -77,7 +77,7 @@ namespace Nekoare.ClickRecolor.Tests
         [Test]
         public void 調整を書き込むとその編集だけ変わり_取り消すと戻る()
         {
-            var adjust = new PresetAdjust { strength = 0.5f, brightness = 0.1f, saturation = 1.5f, gamma = 0.8f, shadowDepth = 1.3f };
+            var adjust = new PresetAdjust { strength = 0.5f, brightness = 0.1f, saturation = 1.5f, gamma = 0.8f, shadowDepth = 1.3f, smudgeSuppression = 0.6f };
 
             Assert.That(PresetEditRows.SetAdjust(_component, _a.id, adjust), Is.True);
 
@@ -91,13 +91,14 @@ namespace Nekoare.ClickRecolor.Tests
         public void 調整の値は範囲に収めて書く()
         {
             PresetEditRows.SetAdjust(_component, _a.id,
-                new PresetAdjust { strength = 2f, brightness = -1f, saturation = 5f, gamma = 0f, shadowDepth = -1f });
+                new PresetAdjust { strength = 2f, brightness = -1f, saturation = 5f, gamma = 0f, shadowDepth = -1f, smudgeSuppression = 3f });
 
             var a = _component.presetEdits[0];
             Assert.That(a.strength, Is.EqualTo(1f));
             Assert.That(a.brightness, Is.EqualTo(-0.5f));
             Assert.That(a.saturation, Is.EqualTo(2f));
             Assert.That(a.gamma, Is.EqualTo(0.1f));
+            Assert.That(a.smudgeSuppression, Is.EqualTo(1f));
             Assert.That(a.shadowDepth, Is.EqualTo(0f));
         }
 

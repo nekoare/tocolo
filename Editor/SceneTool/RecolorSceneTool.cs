@@ -187,9 +187,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 if (view is SceneView sv) sv.wantsMouseMove = true;
             }
-            // 色バーの並び（広い順）のために、起動中だけ裏で広さを測る
-            EditorApplication.update -= EditAreas.Tick;
-            EditorApplication.update += EditAreas.Tick;
             SceneView.RepaintAll();
         }
 
@@ -210,7 +207,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             ToolSession.EyedropperActive = false;
             ToolSession.MatchPickActive = false;
             ToolSession.PresetJoinActive = false;
-            ToolSession.BulkColorHex = null;
             EndTipPick();
             // なぞりの途中で終了したら、そこまでなぞった分を保存して道具を置く
             FinishBrushStroke();
@@ -224,8 +220,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             ToolSession.BoxChoiceEditId = null;
             // シールの面探しに読み戻した選択マスクを手放す
             StickerSurface.Clear();
-            EditorApplication.update -= EditAreas.Tick;
-            EditAreas.Clear();
             ToolSession.HoverPick = null;
             // クリック用に取っておいた元テクスチャのデコード結果を手放す（プレビューが使っている分は残る）
             SourceTextureLoader.TrimIdle();
@@ -293,22 +287,19 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 e.Use();
                 FinishBrushStroke();
                 ToolSession.Brush = BrushMode.None;
-                ToolSession.BulkColorHex = null;
                 sceneView.Repaint();
                 return;
             }
             // Esc は対象未設定でも効かせる（ツールバーから直接有効化した場合も抜けられるように）。
-            // スポイト中・色バーの「まとめて変える」の間は、先にそれだけやめる
+            // スポイト中などは、先にそれだけやめる
             if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape)
             {
                 e.Use();
-                if (ToolSession.EyedropperActive || ToolSession.MatchPickActive || ToolSession.TipPickActive || ToolSession.PresetJoinActive
-                    || ToolSession.BulkColorHex != null)
+                if (ToolSession.EyedropperActive || ToolSession.MatchPickActive || ToolSession.TipPickActive || ToolSession.PresetJoinActive)
                 {
                     ToolSession.EyedropperActive = false;
                     ToolSession.MatchPickActive = false;
                     ToolSession.PresetJoinActive = false;
-                    ToolSession.BulkColorHex = null;
                     EndTipPick();
                     SceneView.RepaintAll();
                     return;

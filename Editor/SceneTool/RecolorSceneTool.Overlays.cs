@@ -40,6 +40,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 if (!displayed && view.TryGetOverlay(SeparatePartOverlay.Id, out Overlay separate)) separate.displayed = false;
                 // 色バーは開いているときだけ KeepColorBarAtBottom が出す
                 if (!displayed && view.TryGetOverlay(ColorBarOverlay.Id, out Overlay colorBar)) colorBar.displayed = false;
+                if (!displayed && view.TryGetOverlay(ColorBarImageOverlay.Id, out Overlay colorBarImage)) colorBarImage.displayed = false;
                 // 更新のお知らせは出す物があるときだけ KeepNoticeAboveHint が開く
                 if (!displayed && view.TryGetOverlay(UpdateNoticeOverlay.Id, out Overlay notice)) notice.displayed = false;
             }
@@ -264,7 +265,12 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         {
             int id = view.GetInstanceID();
             // 隠れている間は記録を捨てる（次に出たとき、その時点の Scene に合わせて置き直す）
-            if (!ColorBarOverlay.SyncDisplayed(view)) { s_colorBarPlacement.Remove(id); return; }
+            if (!ColorBarOverlay.SyncDisplayed(view))
+            {
+                s_colorBarPlacement.Remove(id);
+                ColorBarImageOverlay.Sync(view, null);
+                return;
+            }
             if (!view.TryGetOverlay(ColorBarOverlay.Id, out Overlay overlay) || !(overlay is ColorBarOverlay bar)) return;
 
             s_colorBarPlacement.TryGetValue(id, out var state);
@@ -302,7 +308,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     Debug.LogWarning($"[Tocolo] 色バーの位置を設定できませんでした: {e.Message}");
                 }
             }
-            s_colorBarPlacement[id] = new ColorBarPlacement { placed = true, applied = step.place ? step.target : current, viewSize = viewSize };
+            var placedAt = step.place ? step.target : current;
+            s_colorBarPlacement[id] = new ColorBarPlacement { placed = true, applied = placedAt, viewSize = viewSize };
+            ColorBarImageOverlay.Sync(view, new Rect(placedAt, new Vector2(width, height)));
         }
 
         /// <summary>

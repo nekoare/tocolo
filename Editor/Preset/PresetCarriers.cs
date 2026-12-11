@@ -166,6 +166,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
                 h = h * 31 + preset.saturation.GetHashCode();
                 h = h * 31 + preset.gamma.GetHashCode();
                 h = h * 31 + preset.shadowDepth.GetHashCode();
+                h = h * 31 + preset.smudgeSuppression.GetHashCode();
                 if (preset.slotColors != null)
                 {
                     h = h * 31 + preset.slotColors.Count;

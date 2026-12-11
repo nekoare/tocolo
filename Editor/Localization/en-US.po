@@ -1162,6 +1162,9 @@ msgstr "These edits use an avatar texture for [Add image]. Giving this profile t
 msgid "Scene:Overlay:ColorBar"
 msgstr "Tocolo: Colors"
 
+msgid "Scene:Overlay:ColorBarImage"
+msgstr "Tocolo: Image"
+
 msgid "Scene:Preset:HeadingLabel"
 msgstr "Preset"
 
@@ -1206,6 +1209,12 @@ msgstr "Shadow depth"
 
 msgid "Scene:Preset:ShadowDepthTooltip"
 msgstr "Makes the dark parts of each color darker (right) or lighter (left). 1 changes nothing"
+
+msgid "Scene:Preset:SmudgeSuppression"
+msgstr "Reduce dark smudges"
+
+msgid "Scene:Preset:SmudgeSuppressionTooltip"
+msgstr "Keeps shading from spreading into dark smudges where a dark color is changed to a light one. 0 turns this off"
 
 msgid "Scene:Preset:Reset"
 msgstr "Reset adjustments"
@@ -1273,20 +1282,20 @@ msgstr "Click a part to select an edit, then pick a color here"
 msgid "Scene:ColorBar:DisabledMatch"
 msgstr "Colors can't be applied while \"Match a sample\" is on"
 
-msgid "Scene:ColorBar:AvatarColors"
-msgstr "Colors in use"
+msgid "Scene:ColorBar:Image"
+msgstr "Pick from image"
 
-msgid "Scene:ColorBar:AvatarColorsTooltip"
-msgstr "Colors your Tocolo edits use right now. Click one to put it into the selected edit. Use [Everywhere] or right-click to change that color everywhere at once"
+msgid "Scene:ColorBar:ImageTooltip"
+msgstr "Shows an image above the color bar. Click the image to put that color into the current edit"
+
+msgid "Scene:ColorBar:ImageEmpty"
+msgstr "Drop a texture from the Project here"
+
+msgid "Scene:ColorBar:ImageHint"
+msgstr "Click the image to put that color into the current edit"
 
 msgid "Scene:ColorBar:Empty"
 msgstr "None yet"
-
-msgid "Scene:ColorBar:SlotCount"
-msgstr "#{0} (used: {1})"
-
-msgid "Scene:ColorBar:MoreColors"
-msgstr "{0} more"
 
 msgid "Scene:ColorBar:Preset"
 msgstr "Presets"
@@ -1353,24 +1362,6 @@ msgstr "None yet"
 
 msgid "Scene:ColorBar:RangeClear"
 msgstr "Remove all"
-
-msgid "Scene:ColorBar:BulkStart"
-msgstr "Change this color everywhere"
-
-msgid "Scene:ColorBar:DestBulk"
-msgstr "Everywhere"
-
-msgid "Scene:ColorBar:DestBulkTooltip"
-msgstr "Every place using the outlined color changes to the color you press"
-
-msgid "Scene:ColorBar:BulkStop"
-msgstr "Stop changing everywhere"
-
-msgid "Scene:ColorBar:BulkPick"
-msgstr "Click this, then click one of the avatar colors to change everywhere that color is used at once"
-
-msgid "Scene:ColorBar:BulkPicking"
-msgstr "Click the color you want to change everywhere (click this again to cancel)"
 
 msgid "ColorSet:Picker:Builtin"
 msgstr "Built-in presets"

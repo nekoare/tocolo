@@ -145,8 +145,14 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 // お手本選びは選んだ時点の編集に掛けるものなので、編集を切り替えたらやめる（別の編集を黙ってお手本に合わせるに変えない）
                 if ((value ?? "") != SessionState.GetString(KeyCurrentEdit, "")) MatchPickActive = false;
-                // パネルに出すのは普通の編集かプリセットの編集のどちらか 1 つ
-                if (value != null) CurrentPresetId = null;
+                // パネルに出すのは普通の編集かプリセットの編集のどちらか 1 つ。
+                // 普通の編集へ移ったら色バーの適用先も空にする: 残すと、次に配色を選んだとき前の配色の適用先に黙って当て直してしまう
+                if (value != null)
+                {
+                    CurrentPresetId = null;
+                    PresetTargets.Clear();
+                    PresetEditId = null;
+                }
                 SessionState.SetString(KeyCurrentEdit, value ?? "");
                 PublishHighlight();
             }
@@ -315,13 +321,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>
-        /// 色バーで「まとめて変える」色の 16 進（"RRGGBB"）。していないときは null。入っている間、色バーの色見本を押すと、
-        /// この色を使っている所がまとめて変わる。ツール終了・Esc で消える。
-        /// スポイトなどの道具とは別に持つ（Scene のクリックの意味は変えないので、道具を持ってもやめない）
-        /// </summary>
-        internal static string BulkColorHex { get; set; }
-
-        /// <summary>
         /// 色バーのプリセットを当てる適用先（Hierarchy からドラッグした GameObject）。対象を変えると空にする。
         /// コンポーネントに保存しない: 当てた適用先はプリセットの編集が覚えるので、ここは次に当てる先の入力欄にすぎない
         /// </summary>
@@ -352,21 +351,19 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private static string s_currentPresetId;
 
         /// <summary>
-        /// オーバーレイ（パネル・案内）が受けた Esc で、次のクリックの意味を変える道具（スポイト・お手本選び・長さ選び・なぞる道具・プリセットの「同じ色にする」）を置き、
-        /// 色バーの「まとめて変える」をやめる。どれかをやめたら true。
+        /// オーバーレイ（パネル・案内）が受けた Esc で、次のクリックの意味を変える道具（スポイト・お手本選び・長さ選び・なぞる道具・プリセットの「同じ色にする」）を置く。どれかを置いたら true。
         /// オーバーレイのボタンを押すとキー入力の受け先がオーバーレイに移り、Scene を一度クリックするまで Esc が Scene 側（RecolorSceneTool）に届かないので、ここでも受ける
         /// </summary>
         internal static bool DropPickToolsOnEscape(Event e)
         {
             if (e.type != EventType.KeyDown || e.keyCode != KeyCode.Escape) return false;
-            if (!s_eyedropperActive && !s_matchPickActive && !s_tipPickActive && !s_presetJoinActive && s_brush == BrushMode.None && BulkColorHex == null) return false;
+            if (!s_eyedropperActive && !s_matchPickActive && !s_tipPickActive && !s_presetJoinActive && s_brush == BrushMode.None) return false;
             e.Use();
             EyedropperActive = false;
             MatchPickActive = false;
             TipPickActive = false;
             PresetJoinActive = false;
             Brush = BrushMode.None;
-            BulkColorHex = null;
             SceneView.RepaintAll();
             return true;
         }
@@ -579,7 +576,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             PresetJoinActive = false;
             Brush = BrushMode.None;
             BrushSizePreview = false;
-            BulkColorHex = null;
             PresetTargets.Clear();
             PresetEditId = null;
             CurrentPresetId = null;

@@ -21,13 +21,14 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             float previousLabelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = SliderLabelWidth(
                 Locales.Tr("Scene:Preset:Strength"), Locales.Tr("Scene:Preset:Brightness"), Locales.Tr("Scene:Preset:Saturation"),
-                Locales.Tr("Scene:Preset:Gamma"), Locales.Tr("Scene:Preset:ShadowDepth"),
+                Locales.Tr("Scene:Preset:Gamma"), Locales.Tr("Scene:Preset:ShadowDepth"), Locales.Tr("Scene:Preset:SmudgeSuppression"),
                 Locales.Tr("Scene:Preset:Merge"), Locales.Tr("Scene:Preset:Blur")) + 4f;
             next.strength = PresetSlider("Scene:Preset:Strength", current.strength, 0f, 1f, defaults.strength);
             next.brightness = PresetSlider("Scene:Preset:Brightness", current.brightness, -RecolorPresetEdit.MaxBrightness, RecolorPresetEdit.MaxBrightness, defaults.brightness);
             next.saturation = PresetSlider("Scene:Preset:Saturation", current.saturation, 0f, RecolorPresetEdit.MaxSaturation, defaults.saturation);
             next.gamma = PresetSlider("Scene:Preset:Gamma", current.gamma, RecolorPresetEdit.MinGamma, RecolorPresetEdit.MaxGamma, defaults.gamma);
             next.shadowDepth = PresetSlider("Scene:Preset:ShadowDepth", current.shadowDepth, 0f, RecolorPresetEdit.MaxShadowDepth, defaults.shadowDepth);
+            next.smudgeSuppression = PresetSlider("Scene:Preset:SmudgeSuppression", current.smudgeSuppression, 0f, 1f, defaults.smudgeSuppression);
 
             // 分け方の 2 本は見た目の調整と別の処理（枠の分け直し・境目の幅）なので、少し離して並べる
             GUILayout.Space(4f);

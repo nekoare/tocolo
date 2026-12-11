@@ -171,6 +171,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         private static bool s_warnedMissingExtraSeed;
 
         private static readonly int SrcId = Shader.PropertyToID("Src");
+        private static readonly int BaseId = Shader.PropertyToID("Base");
+        private static readonly int UseBaseId = Shader.PropertyToID("UseBase");
         private static readonly int MaskId = Shader.PropertyToID("Mask");
         private static readonly int DstId = Shader.PropertyToID("Dst");
         private static readonly int WidthId = Shader.PropertyToID("Width");
@@ -1705,6 +1707,10 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             RenderTexture spare = null;
             // 画像（デカール層）を色変えした一時 RT（層と同じ大きさ。画像入りで色が決まっている編集があるときだけ作り、層の大きさが同じなら使い回す）
             RenderTexture decalScratch = null;
+            // 配色を当てる前の色に普通の編集だけを重ねたもの（配色があるときだけ作る）。普通の編集は色をこちらから作り、current の上へ重ねる。
+            // 普通の編集の統計（明るさの幅・代表色相）は配色を当てる前の画像で測るので、配色の色から作ると明るさがずれて配色の色と混ざる
+            RenderTexture plain = null;
+            RenderTexture plainSpare = null;
             bool succeeded = false;
             try
             {
@@ -1730,7 +1736,13 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                         if (job.match.HasValue)
                         {
                             // どの部分も同じ写し方なので合成マスクに 1 回だけ掛ける（部分が重なっても二重に掛けない）
-                            Match(current, job.mask, spare, job.match.Value);
+                            if (plain != null)
+                            {
+                                Match(plain, job.mask, spare, job.match.Value, current);
+                                Match(plain, job.mask, plainSpare, job.match.Value);
+                                (plain, plainSpare) = (plainSpare, plain);
+                            }
+                            else Match(current, job.mask, spare, job.match.Value);
                             (current, spare) = (spare, current);
                             continue;
                         }
@@ -1740,6 +1752,12 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                             // プリセットの部分はどれも同じ地図を持つので、地図から全部の枠の色を 1 回で変える。
                             // 枠ごとに Shift を掛けない: 枠ごとの統計で明るさを引き伸ばすと、グラデーションが途中で別の枠に
                             // 切り替わる所で明るさが跳ねてまだらになる
+                            if (plain == null)
+                            {
+                                plain = CreateWorkTexture(current.width, current.height, "ClickRecolor_Plain", current, false);
+                                plainSpare = CreateWorkTexture(current.width, current.height, "ClickRecolor_PlainSpare", current, false);
+                                Graphics.Blit(current, plain);
+                            }
                             Preset.PresetLabels.ApplyOffset(current, shiftParts[0].labels, shiftParts[0].islands, spare, job.edit.preset);
                             (current, spare) = (spare, current);
                             continue;
@@ -1778,9 +1796,20 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                                 }
                                 Composite(current, layer, part.mask, spare, p, positionMap);
                                 (current, spare) = (spare, current);
+                                if (plain != null)
+                                {
+                                    Composite(plain, layer, part.mask, plainSpare, p, positionMap);
+                                    (plain, plainSpare) = (plainSpare, plain);
+                                }
                                 continue;
                             }
-                            Shift(current, part.mask, spare, p, positionMap);
+                            if (plain != null)
+                            {
+                                Shift(plain, part.mask, spare, p, positionMap, current);
+                                Shift(plain, part.mask, plainSpare, p, positionMap);
+                                (plain, plainSpare) = (plainSpare, plain);
+                            }
+                            else Shift(current, part.mask, spare, p, positionMap);
                             (current, spare) = (spare, current);
                         }
                     }
@@ -1794,6 +1823,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             {
                 DestroyWorkTexture(spare);
                 DestroyWorkTexture(decalScratch);
+                DestroyWorkTexture(plain);
+                DestroyWorkTexture(plainSpare);
                 if (!succeeded) DestroyWorkTexture(current);
             }
         }
@@ -1865,12 +1896,15 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// mask は src と別サイズでもよい（正規化座標で対応させる）。
         /// positionMap は位置マップ（PositionMap。これも別サイズでよい）。p.useGradient でも null ならグラデーションは掛けない
         /// </summary>
-        internal static void Shift(Texture src, Texture mask, RenderTexture dst, in ShiftParams p, Texture positionMap = null)
+        /// <summary>baseTexture を渡すと、色は src から作って baseTexture の上へ重ねる（無ければ src の上）</summary>
+        internal static void Shift(Texture src, Texture mask, RenderTexture dst, in ShiftParams p, Texture positionMap = null, Texture baseTexture = null)
         {
             var shader = Compute;
             if (shader == null || src == null || mask == null || dst == null) return;
 
             shader.SetTexture(s_kernelShift, SrcId, src);
+            shader.SetTexture(s_kernelShift, BaseId, baseTexture != null ? baseTexture : src);
+            shader.SetInt(UseBaseId, baseTexture != null ? 1 : 0);
             shader.SetTexture(s_kernelShift, MaskId, mask);
             shader.SetTexture(s_kernelShift, DstId, dst);
             shader.SetInt(WidthId, dst.width);
@@ -1971,13 +2005,16 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
         /// お手本に合わせる（CSMatch）を 1 回走らせる: dst = src のマスクの内側をお手本の色味へ寄せたもの。
         /// src と dst は別のテクスチャで、dst は enableRandomWrite の RT。mask は src と別サイズでもよい（正規化座標で対応させる）
         /// </summary>
-        internal static void Match(Texture src, Texture mask, RenderTexture dst, in MatchParams p)
+        /// <summary>baseTexture を渡すと、色は src から作って baseTexture の上へ重ねる（無ければ src の上）</summary>
+        internal static void Match(Texture src, Texture mask, RenderTexture dst, in MatchParams p, Texture baseTexture = null)
         {
             var shader = Compute;
             if (shader == null || src == null || mask == null || dst == null) return;
             if (p.lCurve == null || p.targetBands == null || p.referenceBands == null) return;
 
             shader.SetTexture(s_kernelMatch, SrcId, src);
+            shader.SetTexture(s_kernelMatch, BaseId, baseTexture != null ? baseTexture : src);
+            shader.SetInt(UseBaseId, baseTexture != null ? 1 : 0);
             shader.SetTexture(s_kernelMatch, MaskId, mask);
             shader.SetTexture(s_kernelMatch, DstId, dst);
             shader.SetInt(WidthId, dst.width);

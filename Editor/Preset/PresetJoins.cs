@@ -107,7 +107,8 @@ namespace Nekoare.ClickRecolor.Editor.Preset
 
         /// <summary>
         /// Scene でクリックした所の UV の島。chart は UvChartDetector の島の番号、anchor・farEnd は描くときと同じ基準と端、ownEnd は島の上書きで使う端（PresetIslandJoins.ChooseOwnEnd）。
-        /// clicked はクリックした所の色を決めている種（SeedAt と同じ決め方。陰の画素はその元の色の種）
+        /// clicked はクリックした所の色を決めている種（SeedAt と同じ決め方。陰の画素はその元の色の種）。
+        /// picked はクリックした所の画素そのものの種（変更する島の基準。島に画素の無い種なら anchor）
         /// </summary>
         internal struct IslandInfo
         {
@@ -120,6 +121,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             public int farEnd;
             public int ownEnd;
             public int clicked;
+            public int picked;
             public float chromaFloor;
         }
 
@@ -153,6 +155,8 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             var counts = perChart[chart];
             int anchor = PresetIslands.ChooseAnchor(counts, seeds, links, preset.referenceLightness);
             if (anchor < 0) return false;
+            int pixelSeed = PixelSeed(map, width, height, uv, seedCount);
+            int picked = ClickedSeed(pixelSeed, counts, anchor);
             island = new IslandInfo
             {
                 renderer = renderer,
@@ -163,8 +167,9 @@ namespace Nekoare.ClickRecolor.Editor.Preset
                 anchor = anchor,
                 farEnd = PresetIslands.ChooseFarEnd(counts, seeds, links, anchor, preset.seedSlots ?? new List<int>(), preset.referenceLightness),
                 ownEnd = PresetIslandJoins.ChooseOwnEnd(counts, seeds, links, anchor, preset.referenceLightness),
-                chromaFloor = IslandChromaFloor(counts, seeds, anchor, preset.referenceLightness),
-                clicked = ClickedSeed(PresetIslands.DecidingSeed(PixelSeed(map, width, height, uv, seedCount), anchor, links), counts, anchor),
+                chromaFloor = IslandChromaFloor(counts, seeds, picked, preset.referenceLightness),
+                clicked = ClickedSeed(PresetIslands.DecidingSeed(pixelSeed, anchor, links), counts, anchor),
+                picked = picked,
             };
             return true;
         }
@@ -203,9 +208,16 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             if (preset.islandJoins != null) foreach (var join in preset.islandJoins) if (!IsFromIsland(join)) kept++;
             if (kept >= RecolorPresetEdit.MaxIslandJoins) return IslandJoinResult.Full;
 
-            // 合わせる先はクリックした所の色。島のグラデーションの端（基準・もう一方の端）をクリックしたときだけ、もう一方の色も持っていく
-            int toMain = ValidSeed(preset, to.clicked) ? to.clicked : to.anchor;
+            // 合わせる先はクリックした所に見えている色（画素そのものの種を、その所を描いている枠で変えた色）。
+            // 影を元の色の種へ読み替えると、暗い所をクリックしても光の当たった所の色にそろい、明るすぎる。
+            // 島のグラデーションの端（基準・もう一方の端）をクリックしたときだけ、もう一方の色も持っていく
+            int toMain = ValidSeed(preset, to.picked) ? to.picked : to.anchor;
+            int toVia = ValidSeed(preset, to.clicked) ? to.clicked : toMain;
             int toPartner = toMain == to.anchor ? to.farEnd : toMain == to.farEnd ? to.anchor : -1;
+            // 変更する島はクリックした画素そのものの色を基準にする。島の基準（光の当たった側）にすると、色味の少ない服では
+            // ほとんどの色が同じ色の明暗としてつながり、いちばん明るい所が基準になって、島の大部分が変更先より暗く残るため
+            int fromMain = ValidSeed(preset, from.picked) ? from.picked : from.anchor;
+            int fromPartner = fromMain == from.anchor ? from.ownEnd : fromMain == from.ownEnd ? from.anchor : -1;
             Undo.RecordObject(component, "Tocolo: 同じ色にそろえる");
             if (preset.islandJoins == null) preset.islandJoins = new List<RecolorPresetIslandJoin>();
             preset.islandJoins.RemoveAll(IsFromIsland);
@@ -214,13 +226,15 @@ namespace Nekoare.ClickRecolor.Editor.Preset
                 renderer = from.renderer,
                 submesh = from.submesh,
                 triangle = from.triangle,
-                fromAnchor = preset.seeds[from.anchor],
-                hasFromEnd = ValidSeed(preset, from.ownEnd),
-                fromEnd = ValidSeed(preset, from.ownEnd) ? preset.seeds[from.ownEnd] : default,
+                fromAnchor = preset.seeds[fromMain],
+                hasFromEnd = ValidSeed(preset, fromPartner),
+                fromEnd = ValidSeed(preset, fromPartner) ? preset.seeds[fromPartner] : default,
                 toAnchor = preset.seeds[toMain],
                 hasToEnd = ValidSeed(preset, toPartner),
                 toEnd = ValidSeed(preset, toPartner) ? preset.seeds[toPartner] : default,
                 chromaFloor = from.chromaFloor,
+                hasToVia = true,
+                toVia = preset.seeds[toVia],
             });
             EditorUtility.SetDirty(component);
             return IslandJoinResult.Added;
@@ -238,7 +252,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             if (ChartOf(RendererMeshAccess.GetSharedMesh(join.renderer), join.submesh, join.triangle) < 0) return false;
             var seeds = preset.seeds.GetRange(0, Mathf.Min(preset.seeds.Count, RecolorPresetEdit.MaxSeeds));
             int from = PresetSplit.Nearest(join.fromAnchor, seeds, preset.lightnessWeight, preset.chromaWeight, PresetSplit.NearDistance);
-            int to = PresetSplit.Nearest(join.toAnchor, seeds, preset.lightnessWeight, preset.chromaWeight, PresetSplit.NearDistance);
+            int to = PresetSplit.Nearest(join.hasToVia ? join.toVia : join.toAnchor, seeds, preset.lightnessWeight, preset.chromaWeight, PresetSplit.NearDistance);
             if (from < 0 || to < 0 || to >= preset.seedSlots.Count) return false;
             int slot = preset.seedSlots[to];
             if (slot < 0 || slot >= preset.slotColors.Count) return false;

@@ -86,11 +86,17 @@ namespace Nekoare.ClickRecolor
         [Range(MinGamma, MaxGamma)] public float gamma = 1f;
         /// <summary>陰影の暗さ。種より暗い所の、種からの暗くなり方に掛ける倍率（陰影の座標で）。1 で変えない、大きいほど影が濃い</summary>
         [Range(0f, MaxShadowDepth)] public float shadowDepth = 1f;
+        /// <summary>
+        /// 黒ずみを抑える強さ。枠の目標が種より明るいとき、種より暗い所の暗くなり方（陰影の座標）に「種の明るさ ÷ 目標の明るさ」を掛ける割合。
+        /// 0 で掛けない（陰影の比をそのまま残す）
+        /// </summary>
+        [Range(0f, 1f)] public float smudgeSuppression = 1f;
 
         public const float MaxBrightness = 0.5f;
         public const float MaxSaturation = 2f;
         public const float MinGamma = 0.1f;
-        public const float MaxGamma = 2f;
+        // 1（変えない）がスライダーの真ん中に来るよう MinGamma と対称にする。ほかの調整のスライダーは初期値が真ん中か端にあり、ここだけずれていると目立つ
+        public const float MaxGamma = 1.9f;
         public const float MaxShadowDepth = 2f;
 
         /// <summary>
@@ -128,6 +134,12 @@ namespace Nekoare.ClickRecolor
         public bool hasToEnd;
         public Vector3 toEnd;
         public float chromaFloor;
+        /// <summary>
+        /// 2 つ目の基準（toAnchor）を描いている枠を決める種の色（hasToVia が true のときだけ）。toAnchor が島の基準の影なら島の基準の種。
+        /// 無い（古い指定）ときは toAnchor 自身の枠で見え方を求める
+        /// </summary>
+        public bool hasToVia;
+        public Vector3 toVia;
     }
 
     /// <summary>プリセットの編集の「同じ色にする」組。from の種を、to の種と同じ枠に入れる（どちらも Oklab）</summary>

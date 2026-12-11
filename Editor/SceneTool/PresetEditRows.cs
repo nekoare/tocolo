@@ -67,6 +67,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         public float saturation;
         public float gamma;
         public float shadowDepth;
+        public float smudgeSuppression;
 
         /// <summary>初期値（RecolorPresetEdit の欄の初期値をそのまま使う）</summary>
         internal static PresetAdjust Default => s_default;
@@ -83,6 +84,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             saturation = preset.saturation,
             gamma = preset.gamma,
             shadowDepth = preset.shadowDepth,
+            smudgeSuppression = preset.smudgeSuppression,
         };
 
         internal void WriteTo(RecolorPresetEdit preset)
@@ -92,6 +94,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             preset.saturation = saturation;
             preset.gamma = gamma;
             preset.shadowDepth = shadowDepth;
+            preset.smudgeSuppression = smudgeSuppression;
         }
 
         /// <summary>RecolorPresetEdit の [Range] と同じ範囲に収める</summary>
@@ -102,16 +105,17 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             saturation = Mathf.Clamp(saturation, 0f, RecolorPresetEdit.MaxSaturation),
             gamma = Mathf.Clamp(gamma, RecolorPresetEdit.MinGamma, RecolorPresetEdit.MaxGamma),
             shadowDepth = Mathf.Clamp(shadowDepth, 0f, RecolorPresetEdit.MaxShadowDepth),
+            smudgeSuppression = Mathf.Clamp01(smudgeSuppression),
         };
 
         public bool Equals(PresetAdjust other) =>
             strength == other.strength && brightness == other.brightness && saturation == other.saturation
-            && gamma == other.gamma && shadowDepth == other.shadowDepth;
+            && gamma == other.gamma && shadowDepth == other.shadowDepth && smudgeSuppression == other.smudgeSuppression;
 
         public override bool Equals(object obj) => obj is PresetAdjust other && Equals(other);
 
-        public override int GetHashCode() => (strength, brightness, saturation, gamma, shadowDepth).GetHashCode();
+        public override int GetHashCode() => (strength, brightness, saturation, gamma, shadowDepth, smudgeSuppression).GetHashCode();
 
-        public override string ToString() => $"({strength}, {brightness}, {saturation}, {gamma}, {shadowDepth})";
+        public override string ToString() => $"({strength}, {brightness}, {saturation}, {gamma}, {shadowDepth}, {smudgeSuppression})";
     }
 }

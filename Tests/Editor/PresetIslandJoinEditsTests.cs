@@ -192,14 +192,21 @@ namespace Nekoare.ClickRecolor.Tests
         private const int LeftX = 6;
         private const int RightX = 25;
 
-        private Color[] Render()
+        private Color[] Render() => RenderEdits(PresetCarrier());
+
+        private RecolorEdit PresetCarrier()
         {
             var carriers = PresetCarriers.CarriersOf(_component);
             Assert.That(carriers.Count, Is.EqualTo(1), "前提: テクスチャ 1 枚ぶんの運び役");
+            return carriers[0];
+        }
+
+        private Color[] RenderEdits(params RecolorEdit[] edits)
+        {
             var users = RecolorPreview.CollectUsers(new[] { _renderer }, _texture);
-            var job = RecolorPipeline.PrepareJob(carriers[0], _texture, Size, users);
-            Assert.That(job, Is.Not.Null);
-            var result = RecolorPipeline.Run(new PipelineInput { sourceAsset = _texture, workingSize = Size, jobs = new[] { job } });
+            var jobs = edits.Select(e => RecolorPipeline.PrepareJob(e, _texture, Size, users)).ToArray();
+            Assert.That(jobs, Has.None.Null);
+            var result = RecolorPipeline.Run(new PipelineInput { sourceAsset = _texture, workingSize = Size, jobs = jobs });
             try
             {
                 var tex = new Texture2D(result.width, result.height, TextureFormat.RGBAHalf, false, true);
@@ -320,6 +327,119 @@ namespace Nekoare.ClickRecolor.Tests
             var after = Render();
 
             Assert.That(Gap(after[Row * Size + LeftX], after[AccentCheckRow * Size + RightX]), Is.LessThan(0.03f), "左の島は右の島の黄緑の所の色");
+        }
+
+        [Test]
+        public void 変更する島もクリックした所の色を基準にし_その所が変更先の色になる()
+        {
+            // 左の島: ほとんどが赤・上の一部が黄緑。黄緑の所をクリックして、右の青にそろえる
+            var accent = new Color(0.6f, 0.9f, 0.2f);
+            var pixels = new Color[Size * Size];
+            for (int y = 0; y < Size; y++)
+                for (int x = 0; x < Size; x++)
+                    pixels[y * Size + x] = x >= Size / 2 ? Blue : (y >= AccentRow ? accent : Red);
+            _texture.SetPixels(pixels);
+            _texture.Apply();
+            var preset = ApplyPreset();
+            int accentSeed = Enumerable.Range(0, preset.seeds.Count).OrderBy(i => (preset.seeds[i] - Lab(accent)).magnitude).First();
+            var from = Island(preset, LeftOtherTriangle, new Vector2(0.1f, 0.92f));
+
+            Assert.That(from.anchor, Is.Not.EqualTo(accentSeed), "前提: 島の基準は広い赤");
+            PresetJoins.AddIsland(_component, preset, from, Island(preset, RightTriangle));
+            var after = Render();
+
+            Assert.That(Gap(after[AccentCheckRow * Size + LeftX], after[Row * Size + RightX]), Is.LessThan(0.03f), "左の黄緑の所は右の青");
+        }
+
+        [Test]
+        public void 変更する島の影の所をクリックすると_影の所が変更先の色になる()
+        {
+            // 左の島: 下が赤・上が同じ赤の暗い所（影）。島の基準は明るい赤になる。暗い所をクリックして右の青にそろえる
+            var shade = new Color(Red.r * 0.3f, Red.g * 0.3f, Red.b * 0.3f, 1f);
+            var pixels = new Color[Size * Size];
+            for (int y = 0; y < Size; y++)
+                for (int x = 0; x < Size; x++)
+                    pixels[y * Size + x] = x >= Size / 2 ? Blue : (y >= Size / 2 ? shade : Red);
+            _texture.SetPixels(pixels);
+            _texture.Apply();
+            var preset = ApplyPreset();
+            int shadeSeed = Enumerable.Range(0, preset.seeds.Count).OrderBy(i => (preset.seeds[i] - Lab(shade)).magnitude).First();
+            var from = Island(preset, LeftOtherTriangle, new Vector2(0.1f, 0.92f));
+
+            Assert.That(from.anchor, Is.Not.EqualTo(shadeSeed), "前提: 島の基準は明るい赤");
+            PresetJoins.AddIsland(_component, preset, from, Island(preset, RightTriangle));
+            var after = Render();
+
+            Assert.That(Gap(after[Row * Size + LeftX], after[Row * Size + RightX]), Is.LessThan(0.03f), "左の暗い所は右の青");
+        }
+
+        [Test]
+        public void 変更先の影の所をクリックすると_影の所に見えている色になる()
+        {
+            // 右の島: 下が青・上が同じ青の暗い所（影）。島の基準は明るい青になる。暗い所をクリックして左の赤をそろえる
+            var shade = new Color(Blue.r * 0.3f, Blue.g * 0.3f, Blue.b * 0.3f, 1f);
+            var pixels = new Color[Size * Size];
+            for (int y = 0; y < Size; y++)
+                for (int x = 0; x < Size; x++)
+                    pixels[y * Size + x] = x < Size / 2 ? Red : (y >= Size / 2 ? shade : Blue);
+            _texture.SetPixels(pixels);
+            _texture.Apply();
+            var preset = ApplyPreset();
+            int shadeSeed = Enumerable.Range(0, preset.seeds.Count).OrderBy(i => (preset.seeds[i] - Lab(shade)).magnitude).First();
+            var to = Island(preset, RightUpperTriangle, new Vector2(0.9f, 0.92f));
+
+            Assert.That(to.anchor, Is.Not.EqualTo(shadeSeed), "前提: 島の基準は明るい青");
+            PresetJoins.AddIsland(_component, preset, Island(preset, LeftTriangle), to);
+            var after = Render();
+
+            Assert.That(Gap(after[Row * Size + LeftX], after[Row * Size + RightX]), Is.LessThan(0.03f), "左の島は右の暗い所に見えている色");
+        }
+
+        [Test]
+        public void 配色の上に重ねた普通の編集は_配色が無いときと同じ色になる()
+        {
+            ApplyPreset();
+            var normal = new RecolorEdit
+            {
+                id = "normal",
+                enabled = true,
+                sourceTexture = _texture,
+                hasTarget = true,
+                targetColor = new Color(0.2f, 0.8f, 0.3f),
+                mode = SelectionMode.Box,
+                wholeTexture = true,
+                seedRenderer = _renderer,
+            };
+            var alone = RenderEdits(normal);
+            var stacked = RenderEdits(PresetCarrier(), normal);
+
+            Assert.That(Gap(stacked[Row * Size + LeftX], alone[Row * Size + LeftX]), Is.LessThan(0.01f), "左");
+            Assert.That(Gap(stacked[Row * Size + RightX], alone[Row * Size + RightX]), Is.LessThan(0.01f), "右");
+        }
+
+        [Test]
+        public void 配色の上に重ねた普通の編集の不透明度を下げると_配色の色と混ざり元の色は出ない()
+        {
+            ApplyPreset();
+            RecolorEdit Normal(float strength) => new RecolorEdit
+            {
+                id = "normal",
+                enabled = true,
+                sourceTexture = _texture,
+                hasTarget = true,
+                targetColor = new Color(0.2f, 0.8f, 0.3f),
+                mode = SelectionMode.Box,
+                wholeTexture = true,
+                seedRenderer = _renderer,
+                strength = strength,
+            };
+            var presetOnly = Render();
+            var full = RenderEdits(PresetCarrier(), Normal(1f));
+            var half = RenderEdits(PresetCarrier(), Normal(0.5f));
+
+            int i = Row * Size + LeftX;
+            var expected = Color.Lerp(presetOnly[i], full[i], 0.5f);
+            Assert.That(Gap(half[i], expected), Is.LessThan(0.01f), "配色の色と普通の編集の色の中間");
         }
 
         [Test]

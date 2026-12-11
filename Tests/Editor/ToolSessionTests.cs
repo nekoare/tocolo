@@ -13,6 +13,32 @@ namespace Nekoare.ClickRecolor.Tests
         [TearDown] public void TearDown() { ToolSession.Clear(); if (_go != null) Object.DestroyImmediate(_go); }
 
         [Test]
+        public void 普通の編集を選ぶと_色バーの適用先は空に戻る()
+        {
+            _go = new GameObject("target");
+            ToolSession.PresetTargets.Add(_go);
+            ToolSession.PresetEditId = "preset";
+
+            ToolSession.CurrentEditId = "normal";
+
+            Assert.That(ToolSession.PresetTargets, Is.Empty);
+            Assert.That(ToolSession.PresetEditId, Is.Null);
+        }
+
+        [Test]
+        public void 普通の編集の選択を外しても_色バーの適用先は残る()
+        {
+            _go = new GameObject("target");
+            ToolSession.PresetTargets.Add(_go);
+            ToolSession.PresetEditId = "preset";
+
+            ToolSession.CurrentEditId = null;
+
+            Assert.That(ToolSession.PresetTargets, Is.EqualTo(new[] { _go }));
+            Assert.That(ToolSession.PresetEditId, Is.EqualTo("preset"));
+        }
+
+        [Test]
         public void SetActiveRoot_は_TryGetActiveRoot_で取り出せる()
         {
             _go = new GameObject("avatar");
@@ -206,28 +232,16 @@ namespace Nekoare.ClickRecolor.Tests
         private static Event EscapeKeyDown() => new Event { type = EventType.KeyDown, keyCode = KeyCode.Escape };
 
         [Test]
-        public void まとめて変える色は_Escでやめられる()
+        public void スポイトは_Escでやめられる()
         {
-            ToolSession.BulkColorHex = "FF0000";
+            ToolSession.EyedropperActive = true;
             var e = EscapeKeyDown();
 
             bool dropped = ToolSession.DropPickToolsOnEscape(e);
 
             Assert.That(dropped, Is.True);
-            Assert.That(ToolSession.BulkColorHex, Is.Null);
-            Assert.That(e.type, Is.EqualTo(EventType.Used), "ツールの終了に使われないよう、Esc はここで使い切る");
-        }
-
-        [Test]
-        public void まとめて変える色とスポイトは_Esc1回で両方やめる()
-        {
-            ToolSession.BulkColorHex = "FF0000";
-            ToolSession.EyedropperActive = true;
-
-            ToolSession.DropPickToolsOnEscape(EscapeKeyDown());
-
-            Assert.That(ToolSession.BulkColorHex, Is.Null);
             Assert.That(ToolSession.EyedropperActive, Is.False);
+            Assert.That(e.type, Is.EqualTo(EventType.Used), "ツールの終了に使われないよう、Esc はここで使い切る");
         }
 
         [Test]
@@ -237,16 +251,6 @@ namespace Nekoare.ClickRecolor.Tests
 
             Assert.That(ToolSession.DropPickToolsOnEscape(e), Is.False);
             Assert.That(e.type, Is.EqualTo(EventType.KeyDown));
-        }
-
-        [Test]
-        public void スポイトを持っても_まとめて変える色は残る()
-        {
-            ToolSession.BulkColorHex = "FF0000";
-
-            ToolSession.EyedropperActive = true;
-
-            Assert.That(ToolSession.BulkColorHex, Is.EqualTo("FF0000"));
         }
 
     }

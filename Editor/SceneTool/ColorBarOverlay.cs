@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Nekoare.ClickRecolor.Editor.SceneTool
 {
     /// <summary>
-    /// 色バー。アバターで今使っている色・最近使った色・選んでいるプリセットの色見本を横に並べ、押すと今の編集の今触っている色に入れる。
+    /// 色バー。［画像から色をとる］・最近使った色・選んでいる配色の色見本を横に並べ、色見本を押すと今の編集の今触っている色に入れる。
     /// 出し入れと位置合わせは RecolorSceneTool が行う
     /// </summary>
     [Overlay(typeof(SceneView), Id, "Tocolo: 色")]
@@ -39,10 +39,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// プリセットの適用先の欄の幅。名前の長さで変えない（適用先を入れるたびにバー全体の幅が変わり、Scene の上で横へずれる）
         /// </summary>
         private const float RangeFieldWidth = 110f;
-        /// <summary>「まとめて変える」をやめる［×］の幅と、文字とのあいだ</summary>
-        private const float BulkStopWidth = 16f;
-        private const float BulkStopGap = 2f;
         private const float SwapButtonWidth = 24f;
+        /// <summary>［画像から色をとる］の文字の左右の余白</summary>
+        private const float ImageButtonPadding = 12f;
 
         /// <summary>
         /// 直近の Repaint で測った中身の高さ・幅（倍率込み、px）。0 なら未測定。
@@ -93,13 +92,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             return want;
         }
 
-        // Layout のときに取る控え。色見本を押すとその色が履歴の先頭へ移り、アバターの色も変わるので、
+        // Layout のときに取る控え。色見本を押すとその色が履歴の先頭へ移るので、
         // 同じ描画の途中で並びを読み直すと部品の数が Layout と食い違う
-        private static readonly List<AvatarColors.Entry> s_avatar = new List<AvatarColors.Entry>();
-        private static int s_avatarMore;
         private static readonly List<Color> s_recent = new List<Color>();
         private static ColorBarDestination s_destination;
-        private static float s_avatarWidth;
+        private static float s_imageButtonWidth;
         private static float s_recentWidth;
         private static float s_emptyWidth;
         private static float s_width;
@@ -117,17 +114,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private static int s_rangeCount;
         private static string s_rangeTooltip;
 
-        // 「まとめて変える」色の 16 進（ToolSession.BulkColorHex の控え。していないときは null）
-        private static string s_bulkHex;
-        private static float s_bulkTextWidth;
-        private static float s_bulkButtonWidth;
-        /// <summary>見出しの［まとめて］を押したあと、まとめて変える色を選ぶ間か（次に押したアバターの色をまとめて変える色にする）</summary>
-        private static bool s_bulkPicking;
-
         private static float s_naturalHeight;
-        private static GUIStyle s_bulkStyle;
         private static GUIStyle s_emptyStyle;
-        private static GUIStyle s_moreStyle;
         private static GUIStyle s_favoriteButtonStyle;
         private static GUIStyle s_headerPullDown;
         private static GUIStyle s_headerButton;
@@ -153,7 +141,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    DrawAvatarColors();
+                    DrawImageButton();
                     GUILayout.Space(SectionGap);
                     DrawRecentColors();
                     GUILayout.Space(SectionGap);
@@ -169,10 +157,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         private static void EnsureStyles()
         {
-            if (s_bulkStyle != null) return;
-            s_bulkStyle = new GUIStyle(EditorStyles.miniBoldLabel) { alignment = TextAnchor.MiddleLeft };
+            if (s_emptyStyle != null) return;
             s_emptyStyle = new GUIStyle(EditorStyles.centeredGreyMiniLabel) { alignment = TextAnchor.MiddleLeft };
-            s_moreStyle = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter };
             s_favoriteButtonStyle = new GUIStyle(EditorStyles.miniButton) { alignment = TextAnchor.MiddleCenter, padding = new RectOffset(0, 0, 0, 0), fontSize = 13 };
             s_favoriteLabelStyle = new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter, padding = new RectOffset(0, 0, 0, 0), fontSize = 13 };
             // 見出しのボタンは枠の高さ（ColorBarLayout.HeaderButton）で描く。スタイルの決まった高さを残すと、枠より低く上寄せで描かれて段差になる
@@ -195,8 +181,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
             float emptyWidth = s_emptyStyle.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:Empty"))).x;
             s_emptyWidth = emptyWidth;
-            s_bulkTextWidth = s_bulkStyle.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:DestBulk"))).x;
-            s_bulkButtonWidth = EditorStyles.miniButton.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:DestBulk"))).x;
             s_presetButtonWidth = ColorBarLayout.PullDownWidth(EditorStyles.miniPullDown.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:Preset"))).x);
             s_presetWidth = Mathf.Max(s_presetButtonWidth + SwatchGap + RangeFieldWidth + SwatchGap + SwapButtonWidth + SwatchGap + SwapButtonWidth, PresetSwatchesWidth());
 
@@ -206,39 +190,24 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             s_applyBlock = PresetRangeField.Block(component, range, s_preset.colors.Count);
             s_presetShown = PresetApply.ShownOrder(s_preset.colors, PresetApply.FindForRange(component, range), s_preset.id);
 
-            // Scene の幅に収まらないときは、アバターの色と最近使った色の数を減らす。プリセットは減らさない
-            var areaOfHead = EditAreas.AreaOfHeadIn(component);
-            var all = AvatarColors.Collect(component, areaOfHead);
-            // まとめて変える色がアバターから無くなっていたら（取り消し・手での色変え・編集の削除）やめる。
-            // バーに並びきらない色も見る（並ばないだけの色でやめてしまわないように）
-            s_bulkHex = ToolSession.BulkColorHex;
-            if (s_bulkHex != null && !all.Exists(entry => AvatarColors.Hex(entry.color) == s_bulkHex))
-            {
-                ToolSession.BulkColorHex = null;
-                s_bulkHex = null;
-            }
+            // Scene の幅に収まらないときは、最近使った色の数を減らす。配色は減らさない
             var recentAll = RecentColors.Get();
             int recentCount = Mathf.Min(recentAll.Count, ColorBarLayout.RecentLimit(viewHeight));
-            // 見出しの横の「まとめて ×」の幅も常に入れておく（まとめて変えるを始めたときにバー全体が横へ動かないように）
-            float avatarLabelWidth = MiniLabelWidth("Scene:ColorBar:AvatarColors") + BulkStopGap * 2f + BulkAreaWidth;
             float recentLabelWidth = MiniLabelWidth("Scene:Color:Recent");
             s_favoritesButtonWidth = ColorBarLayout.PullDownWidth(EditorStyles.miniPullDown.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:Favorites"))).x);
+            s_imageButtonWidth = EditorStyles.miniButton.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:Image"))).x + ImageButtonPadding;
             // ☆は最近使った色の行の頭に置く（並べる色の数に関わらず常にある）
-            float fixedWidth = SectionGap * 2f + s_presetWidth + FavoriteButtonWidth + SwatchGap;
+            float fixedWidth = s_imageButtonWidth + SectionGap * 2f + s_presetWidth + FavoriteButtonWidth + SwatchGap;
             int slots = ColorBarLayout.SlotsIn(fitWidth - fixedWidth, SwatchWidth, SwatchGap);
             while (true)
             {
-                var shown = ColorBarLayout.Decide(slots, all.Count, recentCount);
-                s_avatar.Clear();
-                for (int i = 0; i < shown.avatar; i++) s_avatar.Add(all[i]);
-                s_avatarMore = shown.avatarMore;
+                int shown = ColorBarLayout.FitRecent(slots, recentCount);
                 s_recent.Clear();
-                for (int i = 0; i < shown.recent; i++) s_recent.Add(recentAll[i]);
+                for (int i = 0; i < shown; i++) s_recent.Add(recentAll[i]);
 
-                s_avatarWidth = Mathf.Max(avatarLabelWidth, s_avatar.Count == 0 ? emptyWidth : SwatchesWidth(s_avatar.Count + (s_avatarMore > 0 ? 1 : 0)));
                 s_recentWidth = Mathf.Max(recentLabelWidth + FavoritesButtonGap + s_favoritesButtonWidth,
-                    FavoriteButtonWidth + SwatchGap + (s_recent.Count == 0 ? emptyWidth : SwatchesWidth(s_recent.Count)));
-                s_width = fixedWidth + s_avatarWidth + s_recentWidth;
+                    FavoriteButtonWidth + SwatchGap + (s_recent.Count == 0 ? s_emptyWidth : SwatchesWidth(s_recent.Count)));
+                s_width = fixedWidth + s_recentWidth;
                 // 区画の幅は見出しや「まだありません」の文字より狭くならないので、枠の数だけで数えると少しはみ出すことがある。
                 // はみ出す間は枠を 1 つずつ減らす（幅を測れなかったときは減らさない）
                 if (slots >= ColorBarLayout.Unlimited || slots <= 0 || s_width <= fitWidth) break;
@@ -275,9 +244,12 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private static float SwatchesWidth(int count) => count * SwatchWidth + Mathf.Max(0, count - 1) * SwatchGap;
 
         /// <summary>色見本を押せない理由（押せるときは null）</summary>
-        private static string DisabledReason()
+        private static string DisabledReason() => ReasonFor(s_destination);
+
+        /// <summary>色を入れられない理由（入れられるときは null）。小窓「画像」でも同じ案内を出す</summary>
+        internal static string ReasonFor(ColorBarDestination destination)
         {
-            switch (s_destination.kind)
+            switch (destination.kind)
             {
                 case ColorBarDestinationKind.NoEdit: return Locales.Tr("Scene:ColorBar:DisabledNoEdit");
                 case ColorBarDestinationKind.MatchMode: return Locales.Tr("Scene:ColorBar:DisabledMatch");
@@ -285,80 +257,17 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             }
         }
 
-        /// <summary>見出しの横の、［まとめて］ボタンか「まとめて ×」を置く幅（どちらのときもバーの幅が変わらないよう大きい方）</summary>
-        private static float BulkAreaWidth => Mathf.Max(s_bulkTextWidth + BulkStopGap + BulkStopWidth, s_bulkButtonWidth);
-
         /// <summary>
-        /// 見出し。「この色をまとめて変える」の間は横に「まとめて ×」を出し、× でやめられるようにする。
-        /// それ以外の間は［まとめて］ボタンを出す（押してからアバターの色を押すと、その色をまとめて変える。右クリックを知らなくても始められるように）
+        /// ［画像から色をとる］。押すと色バーの上に小窓「画像」を出し入れする（押している間は押し込んだ見た目のまま）。
+        /// 色見本の行にそろえて置く（見出しの行まで伸ばすと、隣の区画よりボタンだけが大きく見える）
         /// </summary>
-        private static void DrawAvatarHeader()
+        private static void DrawImageButton()
         {
-            var header = GUILayoutUtility.GetRect(new GUIContent(Locales.Tr("Scene:ColorBar:AvatarColors")), EditorStyles.miniLabel, GUILayout.Width(s_avatarWidth), GUILayout.Height(HeaderHeight));
-            float labelWidth = MiniLabelWidth("Scene:ColorBar:AvatarColors");
-            GUI.Label(new Rect(header.x, header.y, labelWidth, header.height),
-                new GUIContent(Locales.Tr("Scene:ColorBar:AvatarColors"), Locales.Tr("Scene:ColorBar:AvatarColorsTooltip")), EditorStyles.miniLabel);
-            if (s_bulkHex == null)
-            {
-                if (s_avatar.Count == 0) return;
-                var buttonRect = ColorBarLayout.HeaderButton(header, header.x + labelWidth + BulkStopGap * 2f, s_bulkButtonWidth);
-                string tooltip = Locales.Tr(s_bulkPicking ? "Scene:ColorBar:BulkPicking" : "Scene:ColorBar:BulkPick");
-                bool picking = GUI.Toggle(buttonRect, s_bulkPicking, new GUIContent(Locales.Tr("Scene:ColorBar:DestBulk"), tooltip), s_headerButton);
-                if (picking != s_bulkPicking)
-                {
-                    s_bulkPicking = picking;
-                    SceneView.RepaintAll();
-                }
-                return;
-            }
-            float x = header.x + labelWidth + BulkStopGap * 2f;
-            GUI.Label(new Rect(x, header.y, s_bulkTextWidth, header.height),
-                new GUIContent(Locales.Tr("Scene:ColorBar:DestBulk"), Locales.Tr("Scene:ColorBar:DestBulkTooltip")), s_bulkStyle);
-            float stopSize = Mathf.Min(BulkStopWidth, header.height);
-            var stopRect = new Rect(x + s_bulkTextWidth + BulkStopGap, header.y + (header.height - stopSize) * 0.5f, stopSize, stopSize);
-            if (GUI.Button(stopRect, new GUIContent("×", Locales.Tr("Scene:ColorBar:BulkStop")), s_favoriteButtonStyle) && Event.current.button == 0)
-            {
-                ToolSession.BulkColorHex = null;
-                SceneView.RepaintAll();
-            }
-        }
-
-        private static void DrawAvatarColors()
-        {
-            using (new EditorGUILayout.VerticalScope(GUILayout.Width(s_avatarWidth)))
-            {
-                DrawAvatarHeader();
-                var row = GUILayoutUtility.GetRect(s_avatarWidth, SwatchHeight, GUILayout.Width(s_avatarWidth), GUILayout.Height(SwatchHeight));
-                if (s_avatar.Count == 0)
-                {
-                    GUI.Label(row, Locales.Tr("Scene:ColorBar:Empty"), s_emptyStyle);
-                    return;
-                }
-                Color? clicked = null;
-                string pickedHex = null;
-                for (int i = 0; i < s_avatar.Count; i++)
-                {
-                    var entry = s_avatar[i];
-                    string hex = AvatarColors.Hex(entry.color);
-                    string tooltip = Locales.Tr("Scene:ColorBar:SlotCount", hex, entry.slotCount);
-                    var rect = SwatchRect(row, i);
-                    // 色見本のボタンより先に見る（ボタンは右ボタンでも押されたことになる）。色を入れられない間でも始められる
-                    if (IsRightMouseDown(rect)) ShowBulkMenu(hex);
-                    if (DrawSwatch(rect, entry.color, tooltip, framed: hex == s_bulkHex, pickable: s_bulkPicking))
-                    {
-                        if (s_bulkPicking) pickedHex = hex;
-                        else clicked = entry.color;
-                    }
-                }
-                if (pickedHex != null) StartBulk(pickedHex);
-                if (s_avatarMore > 0)
-                {
-                    GUI.Label(SwatchRect(row, s_avatar.Count),
-                        new GUIContent("+" + s_avatarMore, Locales.Tr("Scene:ColorBar:MoreColors", s_avatarMore)), s_moreStyle);
-                }
-                // 並びを描き終えてから入れる（描いている途中で編集を書き換えない）
-                if (clicked.HasValue) Apply(clicked.Value);
-            }
+            var area = GUILayoutUtility.GetRect(s_imageButtonWidth, HeaderHeight + SwatchHeight, GUILayout.Width(s_imageButtonWidth), GUILayout.Height(HeaderHeight + SwatchHeight));
+            var rect = new Rect(area.x, area.yMax - SwatchHeight, area.width, SwatchHeight);
+            bool open = ColorBarImageOverlay.IsOpen;
+            bool next = GUI.Toggle(rect, open, new GUIContent(Locales.Tr("Scene:ColorBar:Image"), Locales.Tr("Scene:ColorBar:ImageTooltip")), s_headerButton);
+            if (next != open) ColorBarImageOverlay.IsOpen = next;
         }
 
         private static void DrawRecentColors()
@@ -582,22 +491,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             return e.type == EventType.MouseDown && e.button == 1 && rect.Contains(e.mousePosition);
         }
 
-        /// <summary>アバターの色見本の右クリック。その色を「まとめて変える」色にする</summary>
-        private static void ShowBulkMenu(string hex)
-        {
-            var menu = new GenericMenu();
-            menu.AddItem(new GUIContent(Locales.Tr("Scene:ColorBar:BulkStart")), false, () => StartBulk(hex));
-            menu.ShowAsContext();
-            Event.current.Use();
-        }
-
-        private static void StartBulk(string hex)
-        {
-            s_bulkPicking = false;
-            ToolSession.BulkColorHex = hex;
-            SceneView.RepaintAll();
-        }
-
         private static void ShowRemoveColorMenu(string setId, Color color)
         {
             var menu = new GenericMenu();
@@ -645,13 +538,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         /// <summary>
         /// 色見本を 1 つ描き、押されたら true。押せないときはボタンにせず、理由をツールチップに持つラベルにする
-        /// （無効にしたボタンはツールチップが出ないことがあり、押せない理由を伝えられない）。
-        /// framed なら「まとめて変える」色の印として枠を付ける。pickable なら入れる先が無くても押せる（まとめて変える色を選ぶ間）
+        /// （無効にしたボタンはツールチップが出ないことがあり、押せない理由を伝えられない）
         /// </summary>
-        internal static bool DrawSwatch(Rect rect, Color color, string tooltip, bool framed = false, bool pickable = false)
+        internal static bool DrawSwatch(Rect rect, Color color, string tooltip)
         {
-            // まとめて変える間は、今の編集が無くても・お手本に合わせる編集でも押せる（入れる先は今の編集ではない）
-            bool canApply = s_destination.CanApply || s_bulkHex != null || pickable;
+            bool canApply = s_destination.CanApply;
             bool clicked = false;
             // 左ボタンだけを見る（GUI.Button は右ボタンでも押されたことになり、消すつもりの右クリックで色が入る）
             if (canApply) clicked = GUI.Button(rect, new GUIContent(string.Empty, tooltip)) && Event.current.button == 0;
@@ -659,47 +550,23 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             if (Event.current.type == EventType.Repaint)
             {
                 var inner = new Rect(rect.x + 3f, rect.y + 3f, rect.width - 6f, rect.height - 6f);
-                if (framed)
-                {
-                    // 白い枠の外に暗い線を重ねる（白だけだと明るい色で、暗い線だけだと暗い色で見えない）
-                    EditorGUI.DrawRect(rect, new Color(0.1f, 0.1f, 0.1f, 1f));
-                    EditorGUI.DrawRect(new Rect(rect.x + 1f, rect.y + 1f, rect.width - 2f, rect.height - 2f), Color.white);
-                }
                 EditorGUI.DrawRect(inner, new Color(color.r, color.g, color.b, canApply ? 1f : DisabledAlpha));
             }
             return clicked;
         }
 
         /// <summary>
-        /// 「まとめて変える」色を使っている所を、押した色に変える。続けて別の色を試せるよう、変えたあとはその色をまとめて変える色にする。
-        /// 手で 1 色選ぶ操作なので、最近使った色にも入れる
-        /// </summary>
-        private static void ApplyBulk(ClickRecolor component, Color color)
-        {
-            if (component == null) return;
-            color = new Color(color.r, color.g, color.b, 1f);
-            ToolPanelOverlay.FinishDrag();
-            if (!ColorSwap.ReplaceColor(component, ToolSession.BulkColorHex, color, DarkEndCarry.Shared)) return;
-            ToolSession.BulkColorHex = AvatarColors.Hex(color);
-            RecentColors.Push(color);
-            SceneView.RepaintAll();
-        }
-
-        /// <summary>
-        /// 今の編集の今触っている色に入れる（色パネルの履歴の色見本と同じ処理。履歴にも入る）。
+        /// 今の編集の今触っている色に入れる（色パネルの履歴の色見本と同じ処理。履歴にも入る）。スポイトを持っていれば置く。
         /// 編集と入れる先は ResolveEditingColor で引き直す（控えを使わない理由はそちら）
         /// </summary>
         internal static void Apply(Color color)
         {
             if (!ToolSession.TryGetActiveRoot(out _)) return;
             var destination = ToolPanelOverlay.ResolveEditingColor(out var component, out var edit, out var target);
-            if (ToolSession.BulkColorHex != null)
-            {
-                ApplyBulk(component, color);
-                return;
-            }
             if (!destination.CanApply) return;
             ToolPanelOverlay.CommitColor(component, edit, new Color(color.r, color.g, color.b, 1f), target);
+            // ほかの取り方で色を決めたので、Scene から色を取るスポイトは要らなくなる（持ったままだと次の Scene のクリックで色が変わる）
+            ToolSession.EyedropperActive = false;
             SceneView.RepaintAll();
         }
     }

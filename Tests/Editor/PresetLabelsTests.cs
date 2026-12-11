@@ -962,5 +962,53 @@ namespace Nekoare.ClickRecolor.Tests
             AssertLinear(result[5 * Size + Size - 2], green, 0.005f, "種から遠い緑");
             AssertLinear(result[5 * Size + 12], Yellow.linear, 0.02f, "範囲の中の赤は黄色");
         }
+
+        /// <summary>左半分が濃い灰（種）、右半分がもっと暗い灰（同じ枠の陰影）の板を、to の色の枠で変える</summary>
+        private Color[] OffsetShadeTo(Color seed, Color shade, Color to, float smudgeSuppression)
+        {
+            var source = MakeSource((x, y) => x < Size / 2 ? seed : shade);
+            var preset = Preset((seed, 0));
+            preset.slotColors.Add(to);
+            preset.maxDistance = 10f;
+            var labels = BuildLabelsRt(source, Everywhere("Range"), Everywhere("Full"), preset);
+            preset.smudgeSuppression = smudgeSuppression;
+            return Offset(source, labels, preset);
+        }
+
+        private static readonly Color DarkGray = new Color(0.18f, 0.18f, 0.18f, 1f);
+        private static readonly Color DarkerGray = new Color(0.1f, 0.1f, 0.1f, 1f);
+        private static readonly Color PaleBlue = new Color(0.62f, 0.68f, 0.8f, 1f);
+
+        private static float LightnessGap(Color[] result) => LabOf(result[5 * Size + 2]).x - LabOf(result[5 * Size + Size - 2]).x;
+
+        [Test]
+        public void 黒ずみを抑えるは_既定で効く()
+        {
+            Assert.That(RecolorPresetEdit.CreateNew().smudgeSuppression, Is.EqualTo(1f));
+        }
+
+        [Test]
+        public void 黒ずみを抑えると_暗い色を明るくした枠の陰影は元の絵の明るさの差くらいになる()
+        {
+            float original = LabOf(DarkGray.linear).x - LabOf(DarkerGray.linear).x;
+            float spread = LightnessGap(OffsetShadeTo(DarkGray, DarkerGray, PaleBlue, 0f));
+            float suppressed = LightnessGap(OffsetShadeTo(DarkGray, DarkerGray, PaleBlue, 1f));
+
+            Assert.That(spread, Is.GreaterThan(original * 1.3f), "抑えないと陰影の差が広がる");
+            Assert.That(suppressed, Is.EqualTo(original).Within(0.03f), "抑えると元の差くらい");
+        }
+
+        [Test]
+        public void 黒ずみを抑えても_暗くする枠の陰影は変わらない()
+        {
+            var shade = new Color(PaleBlue.r * 0.4f, PaleBlue.g * 0.4f, PaleBlue.b * 0.4f, 1f);
+            var plain = OffsetShadeTo(PaleBlue, shade, Navy, 0f);
+            var suppressed = OffsetShadeTo(PaleBlue, shade, Navy, 1f);
+
+            AssertLinear(suppressed[5 * Size + Size - 2], plain[5 * Size + Size - 2], 0.005f, "陰影の所");
+            AssertLinear(suppressed[5 * Size + 2], plain[5 * Size + 2], 0.005f, "種の所");
+        }
+
+        private static readonly Color Navy = new Color(0.03f, 0.05f, 0.25f, 1f);
     }
 }

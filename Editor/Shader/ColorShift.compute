@@ -19,6 +19,11 @@
 Texture2D<float4> Src;    // 線形 RGB + α
 Texture2D<float> Mask;    // 選択マスク M（0..1）。Src と別サイズでもよい（正規化座標で対応させる）
 RWTexture2D<float4> Dst;  // 線形 RGB + α
+// 色を変えた結果を重ねる下地（CSShift・CSMatch。UseBase が 0 なら Src）。配色の上に普通の編集を重ねるとき、色は配色を当てる前の Src から作り、
+// 配色の結果の上へ重ねる: 普通の編集の統計（明るさの幅・代表色相）は配色を当てる前の画像で測るので、配色の色から作ると明るさがずれて混ざる。
+// 不透明度を下げたときに見えるのは下地（配色の色）で、元の色ではない
+Texture2D<float4> Base;
+int UseBase;
 int Width;                // Src / Dst の大きさ
 int Height;
 int MaskWidth;
@@ -227,6 +232,7 @@ void CSShift(uint3 id : SV_DispatchThreadID)
     if ((int)id.x >= Width || (int)id.y >= Height) return;
 
     float4 src = Src[id.xy];
+    float4 base = UseBase != 0 ? Base[id.xy] : src;
 
     // グラデーションの混ぜ具合 t。OFF なら 0（色 1 の値だけを使う）。
     // 強さも t で混ぜるので、マスクの重み w より先に求める
@@ -238,7 +244,7 @@ void CSShift(uint3 id : SV_DispatchThreadID)
         float4 g = LoadGradient(id.xy);
         if (GradientOutsideBox(g))
         {
-            Dst[id.xy] = src; // 箱の外は元の色のまま
+            Dst[id.xy] = base; // 箱の外は元の色のまま
             return;
         }
         t = GradientT(g);
@@ -255,7 +261,7 @@ void CSShift(uint3 id : SV_DispatchThreadID)
     // マスク外は元の値をそのまま書く（式の途中の誤差や NaN を持ち込まない）
     if (w <= 0.0)
     {
-        Dst[id.xy] = src;
+        Dst[id.xy] = base;
         return;
     }
 
@@ -272,7 +278,7 @@ void CSShift(uint3 id : SV_DispatchThreadID)
     float3 shifted = ApplyGamma(ShiftToTargetLinear(src.rgb, targetLch, darkEndRatio, lp.x, lp.y), gamma);
     if (_Fill > 0.0) shifted = lerp(shifted, SRGBToLinear(OklchToSRGBGamutMapped(targetLch)), saturate(_Fill));
     // α は触らない（透過マスク温存）
-    Dst[id.xy] = float4(lerp(src.rgb, shifted, w), src.a);
+    Dst[id.xy] = float4(lerp(base.rgb, shifted, w), base.a);
 }
 
 // 「画像を入れる」のデカール層（ストレート α）。CSComposite が元の上に乗せ、CSWeight は α を重みに掛ける。Src と別サイズでもよい
@@ -432,17 +438,18 @@ void CSMatch(uint3 id : SV_DispatchThreadID)
 {
     if ((int)id.x >= Width || (int)id.y >= Height) return;
     float4 src = Src[id.xy];
+    float4 base = UseBase != 0 ? Base[id.xy] : src;
     int2 q = int2((float2(id.xy) + 0.5) * float2(MaskWidth, MaskHeight) / float2(Width, Height));
     q = clamp(q, int2(0, 0), int2(MaskWidth - 1, MaskHeight - 1));
     float w = saturate(Mask[q] * _Strength);
     // マスク外は元の値をそのまま書く（式の途中の誤差や NaN を持ち込まない）
     if (w <= 0.0)
     {
-        Dst[id.xy] = src;
+        Dst[id.xy] = base;
         return;
     }
     float3 shifted = ApplyGamma(MatchToReferenceLinear(src.rgb), _Gamma);
-    Dst[id.xy] = float4(lerp(src.rgb, shifted, w), src.a);
+    Dst[id.xy] = float4(lerp(base.rgb, shifted, w), base.a);
 }
 
 // 「色調補正を焼き込む」: lilToon のメインカラーの色調補正（LIL_APPLY_MAIN_TONECORRECTION）と同じ式を Src に掛けて Dst へ書く。

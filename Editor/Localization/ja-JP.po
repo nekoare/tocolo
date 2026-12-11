@@ -1162,6 +1162,9 @@ msgstr "次の編集は、［画像を入れる］にアバターのテクスチ
 msgid "Scene:Overlay:ColorBar"
 msgstr "Tocolo: 色"
 
+msgid "Scene:Overlay:ColorBarImage"
+msgstr "Tocolo: 画像"
+
 msgid "Scene:Preset:HeadingLabel"
 msgstr "配色"
 
@@ -1206,6 +1209,12 @@ msgstr "陰影の暗さ"
 
 msgid "Scene:Preset:ShadowDepthTooltip"
 msgstr "それぞれの色の暗い所を、もっと暗く（右）／明るく（左）します。1で変えません"
+
+msgid "Scene:Preset:SmudgeSuppression"
+msgstr "黒ずみを抑える"
+
+msgid "Scene:Preset:SmudgeSuppressionTooltip"
+msgstr "暗い色を明るい色に変えた所で、陰影が広がって黒ずむのを抑えます。0で抑えません"
 
 msgid "Scene:Preset:Reset"
 msgstr "調整を初期値に戻す"
@@ -1273,20 +1282,20 @@ msgstr "パーツをクリックして編集を選ぶと、ここの色を入れ
 msgid "Scene:ColorBar:DisabledMatch"
 msgstr "「色合わせ」の間は色を入れられません"
 
-msgid "Scene:ColorBar:AvatarColors"
-msgstr "使っている色"
+msgid "Scene:ColorBar:Image"
+msgstr "画像から色をとる"
 
-msgid "Scene:ColorBar:AvatarColorsTooltip"
-msgstr "Tocoloの編集で今使っている色です。押すと、選んでいる編集の色になります。［まとめて］か右クリックで、この色をまとめて変えられます"
+msgid "Scene:ColorBar:ImageTooltip"
+msgstr "色バーの上に画像を出します。画像を押すと、その色を今の編集に入れます"
+
+msgid "Scene:ColorBar:ImageEmpty"
+msgstr "Projectのテクスチャをここに入れてください"
+
+msgid "Scene:ColorBar:ImageHint"
+msgstr "画像を押すと、その色を今の編集に入れます"
 
 msgid "Scene:ColorBar:Empty"
 msgstr "まだありません"
-
-msgid "Scene:ColorBar:SlotCount"
-msgstr "#{0}（{1}か所で使用）"
-
-msgid "Scene:ColorBar:MoreColors"
-msgstr "ほかに{0}色あります"
 
 msgid "Scene:ColorBar:Preset"
 msgstr "配色"
@@ -1353,24 +1362,6 @@ msgstr "まだありません"
 
 msgid "Scene:ColorBar:RangeClear"
 msgstr "全部外す"
-
-msgid "Scene:ColorBar:BulkStart"
-msgstr "この色をまとめて変える"
-
-msgid "Scene:ColorBar:DestBulk"
-msgstr "まとめて"
-
-msgid "Scene:ColorBar:DestBulkTooltip"
-msgstr "枠の付いた色を使っている所が、押した色にまとめて変わります"
-
-msgid "Scene:ColorBar:BulkStop"
-msgstr "まとめて変えるのをやめます"
-
-msgid "Scene:ColorBar:BulkPick"
-msgstr "押してからアバターの色を押すと、その色を使っている所をまとめて変えられます"
-
-msgid "Scene:ColorBar:BulkPicking"
-msgstr "まとめて変えたい色を押してください（もう一度押すとやめます）"
 
 msgid "ColorSet:Picker:Builtin"
 msgstr "用意した配色"

@@ -3,41 +3,17 @@ using UnityEngine;
 namespace Nekoare.ClickRecolor.Editor.SceneTool
 {
     /// <summary>
-    /// 色バーが Scene の幅に収まらないときに、色見本をいくつ出すかを決める。
-    /// プリセットの色見本は減らさない（選んだセットの色が全部見えないと使えない）ので、ここでは数えない
+    /// 色バーが Scene の幅に収まらないときに、最近使った色をいくつ出すかを決める。
+    /// 配色の色見本は減らさない（選んだセットの色が全部見えないと使えない）ので、ここでは数えない
     /// </summary>
     internal static class ColorBarLayout
     {
         internal const int MinRecent = 4;
-        internal const int MinAvatar = 4;
-
-        internal readonly struct Counts
-        {
-            internal readonly int avatar;
-            internal readonly int recent;
-
-            internal Counts(int avatar, int recent)
-            {
-                this.avatar = avatar;
-                this.recent = recent;
-            }
-        }
-
         /// <summary>
-        /// 色見本の枠の数で数える。available はアバターの色と最近使った色に使える枠の数。
-        /// 足りなければ最近使った色を先に減らす（古い履歴が見えなくなるだけで済む。アバターの色は一覧なので、欠けると探している色が無いように見える）。
+        /// 最近使った色を色見本の枠 slots に収めるときに出す数。足りなければ古い方から減らす。
         /// 下限まで減らしても足りないときは下限の数を返す（はみ出すのは許す。0 にすると区画ごと使えなくなる）
         /// </summary>
-        internal static Counts Fit(int available, int avatar, int recent)
-        {
-            int over = avatar + recent - available;
-            if (over <= 0) return new Counts(avatar, recent);
-
-            int cutRecent = Mathf.Min(over, Mathf.Max(0, recent - MinRecent));
-            over -= cutRecent;
-            int cutAvatar = Mathf.Min(over, Mathf.Max(0, avatar - MinAvatar));
-            return new Counts(avatar - cutAvatar, recent - cutRecent);
-        }
+        internal static int FitRecent(int slots, int recent) => Mathf.Min(recent, Mathf.Max(slots, MinRecent));
 
         /// <summary>Scene ビューが低いときに出す、最近使った色の数の上限</summary>
         internal const int SmallViewRecent = 8;
@@ -45,7 +21,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>
         /// 最近使った色を出す数の上限。Scene ビューが低い（オーバーレイを小さく出すのと同じ条件）ときは SmallViewRecent まで、
         /// そうでなければ履歴の上限まで。低い画面では縮めても色バーが Scene を広く覆うので、古い履歴から見せないようにする。
-        /// 幅で決めないのは、広い画面でもアバターの色が多いと色バーが長くなり、そのときまで履歴が減ってしまうため
+        /// 幅で決めないのは、広い画面でも配色の色が多いと色バーが長くなり、そのときまで履歴が減ってしまうため
         /// </summary>
         internal static int RecentLimit(float viewHeight)
         {
@@ -63,34 +39,6 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             float slots = (freeWidth + gap) / Mathf.Max(swatchWidth + gap, 1f);
             if (slots >= Unlimited) return Unlimited;
             return Mathf.Max(0, Mathf.FloorToInt(slots));
-        }
-
-        internal readonly struct Shown
-        {
-            /// <summary>出すアバターの色の数</summary>
-            internal readonly int avatar;
-            /// <summary>出していないアバターの色の数（0 より大きければ、枠を 1 つ使って「+N」を出す）</summary>
-            internal readonly int avatarMore;
-            internal readonly int recent;
-
-            internal Shown(int avatar, int avatarMore, int recent)
-            {
-                this.avatar = avatar;
-                this.avatarMore = avatarMore;
-                this.recent = recent;
-            }
-        }
-
-        /// <summary>
-        /// 枠が slots あるときに出す色の数。アバターの色は AvatarColors.MaxShown 色までで、出し切れないときは枠の 1 つを「+N」に使う
-        /// </summary>
-        internal static Shown Decide(int slots, int avatarColors, int recentColors)
-        {
-            int full = Mathf.Min(avatarColors, AvatarColors.MaxShown);
-            int avatarSlots = full + (avatarColors > full ? 1 : 0);
-            var counts = Fit(slots, avatarSlots, recentColors);
-            int shown = counts.avatar < avatarSlots ? counts.avatar - 1 : full;
-            return new Shown(shown, avatarColors - shown, counts.recent);
         }
 
         /// <summary>

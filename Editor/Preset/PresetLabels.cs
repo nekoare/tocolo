@@ -83,6 +83,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
         private static readonly int StrengthId = Shader.PropertyToID("Strength");
         private static readonly int GammaId = Shader.PropertyToID("Gamma");
         private static readonly int ShadowDepthId = Shader.PropertyToID("ShadowDepth");
+        private static readonly int SmudgeSuppressionId = Shader.PropertyToID("SmudgeSuppression");
         private static readonly int IslandsId = Shader.PropertyToID("Islands");
         private static readonly int UseIslandsId = Shader.PropertyToID("UseIslands");
         private static readonly int IslandAnchorMapsId = Shader.PropertyToID("IslandAnchorMaps");
@@ -377,6 +378,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             shader.SetFloat(StrengthId, Mathf.Clamp01(preset.strength));
             shader.SetFloat(GammaId, Mathf.Clamp(preset.gamma, 0.1f, 2f));
             shader.SetFloat(ShadowDepthId, Mathf.Clamp(preset.shadowDepth, 0f, 2f));
+            shader.SetFloat(SmudgeSuppressionId, Mathf.Clamp01(preset.smudgeSuppression));
             shader.SetInt(WidthId, dst.width);
             shader.SetInt(HeightId, dst.height);
             var bridge = MaskTextures.GetTemporary(dst.width, dst.height, RenderTextureFormat.RHalf);
@@ -466,7 +468,8 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             for (int k = 0; k < count; k++)
             {
                 var resolved = PresetIslandJoins.Resolve(preset.islandJoins[k], seeds, preset.seedSlots, s_slotMaps, s_slotBiases,
-                    preset.lightnessWeight, preset.chromaWeight, preset.referenceLightness);
+                    preset.lightnessWeight, preset.chromaWeight, preset.referenceLightness,
+                    Mathf.Clamp(preset.shadowDepth, 0f, 2f), Mathf.Clamp01(preset.smudgeSuppression));
                 if (!resolved.HasValue) continue;
                 var o = resolved.Value;
                 s_islandAnchorMaps[k] = new Vector4(o.anchorMap.x, o.anchorMap.y, o.anchorMap.z, 1f);

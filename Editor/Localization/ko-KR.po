@@ -1162,6 +1162,9 @@ msgstr "다음 편집은 [이미지 넣기]에 아바타의 텍스처를 쓰고 
 msgid "Scene:Overlay:ColorBar"
 msgstr "Tocolo: 색"
 
+msgid "Scene:Overlay:ColorBarImage"
+msgstr "Tocolo: 이미지"
+
 msgid "Scene:Preset:HeadingLabel"
 msgstr "프리셋"
 
@@ -1206,6 +1209,12 @@ msgstr "음영의 어두움"
 
 msgid "Scene:Preset:ShadowDepthTooltip"
 msgstr "각 색의 어두운 곳을 더 어둡게(오른쪽)/밝게(왼쪽) 합니다. 1이면 바꾸지 않습니다"
+
+msgid "Scene:Preset:SmudgeSuppression"
+msgstr "거뭇함 줄이기"
+
+msgid "Scene:Preset:SmudgeSuppressionTooltip"
+msgstr "어두운 색을 밝은 색으로 바꾼 곳에서 음영이 퍼져 거뭇해지는 것을 줄입니다. 0이면 줄이지 않습니다"
 
 msgid "Scene:Preset:Reset"
 msgstr "조정을 초기값으로"
@@ -1273,20 +1282,20 @@ msgstr "파츠를 클릭해 편집을 선택하면 여기의 색을 넣을 수 �
 msgid "Scene:ColorBar:DisabledMatch"
 msgstr "\"견본에 맞추기\" 중에는 색을 넣을 수 없습니다"
 
-msgid "Scene:ColorBar:AvatarColors"
-msgstr "사용 중인 색"
+msgid "Scene:ColorBar:Image"
+msgstr "이미지에서 색 가져오기"
 
-msgid "Scene:ColorBar:AvatarColorsTooltip"
-msgstr "Tocolo 편집에서 지금 사용 중인 색입니다. 누르면 선택한 편집의 색이 됩니다. [한꺼번에] 또는 오른쪽 클릭으로 이 색을 한꺼번에 바꿀 수 있습니다"
+msgid "Scene:ColorBar:ImageTooltip"
+msgstr "색 바 위에 이미지를 표시합니다. 이미지를 누르면 그 색을 지금 편집에 넣습니다"
+
+msgid "Scene:ColorBar:ImageEmpty"
+msgstr "Project의 텍스처를 여기에 넣어 주세요"
+
+msgid "Scene:ColorBar:ImageHint"
+msgstr "이미지를 누르면 그 색을 지금 편집에 넣습니다"
 
 msgid "Scene:ColorBar:Empty"
 msgstr "아직 없습니다"
-
-msgid "Scene:ColorBar:SlotCount"
-msgstr "#{0} ({1}곳에서 사용)"
-
-msgid "Scene:ColorBar:MoreColors"
-msgstr "그 외 {0}색"
 
 msgid "Scene:ColorBar:Preset"
 msgstr "프리셋"
@@ -1353,24 +1362,6 @@ msgstr "아직 없습니다"
 
 msgid "Scene:ColorBar:RangeClear"
 msgstr "모두 제외"
-
-msgid "Scene:ColorBar:BulkStart"
-msgstr "이 색을 한꺼번에 바꾸기"
-
-msgid "Scene:ColorBar:DestBulk"
-msgstr "한꺼번에"
-
-msgid "Scene:ColorBar:DestBulkTooltip"
-msgstr "테두리가 있는 색을 쓰는 곳이 누른 색으로 한꺼번에 바뀝니다"
-
-msgid "Scene:ColorBar:BulkStop"
-msgstr "한꺼번에 바꾸기를 그만둡니다"
-
-msgid "Scene:ColorBar:BulkPick"
-msgstr "누른 뒤 아바타 색을 누르면 그 색을 쓰는 곳을 한꺼번에 바꿀 수 있습니다"
-
-msgid "Scene:ColorBar:BulkPicking"
-msgstr "한꺼번에 바꿀 색을 누르세요(다시 누르면 취소합니다)"
 
 msgid "ColorSet:Picker:Builtin"
 msgstr "기본 프리셋"
