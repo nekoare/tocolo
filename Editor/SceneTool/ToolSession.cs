@@ -289,7 +289,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 if (s_presetJoinActive == value) return;
                 s_presetJoinActive = value;
-                PresetJoinFromSeed = -1;
+                PresetJoinFrom = null;
                 if (value)
                 {
                     s_brush = BrushMode.None;
@@ -301,17 +301,17 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             }
         }
 
-        /// <summary>「同じ色にする」で 1 つ目に選んだ「移す所」の種の番号（まだなら -1）</summary>
-        internal static int PresetJoinFromSeed = -1;
+        /// <summary>「同じ色にする」で 1 つ目に選んだ「移す所」の島（まだなら null）</summary>
+        internal static Preset.PresetJoins.IslandInfo? PresetJoinFrom;
 
-        /// <summary>「同じ色にする」を始めたプリセットの編集の id（選び中に別のプリセットへ切り替えたら、選んだ種の番号が別の編集の物になるのでやめる）</summary>
+        /// <summary>「同じ色にする」を始めたプリセットの編集の id（選び中に別のプリセットへ切り替えたら、選んだ島の種が別の編集の物になるのでやめる）</summary>
         internal static string PresetJoinPresetId;
 
         // ほかの道具の setter から呼ぶ（カーソルはその道具が出すので戻さない）
         private static void StopPresetJoin()
         {
             s_presetJoinActive = false;
-            PresetJoinFromSeed = -1;
+            PresetJoinFrom = null;
         }
 
         /// <summary>

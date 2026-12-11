@@ -44,6 +44,10 @@ namespace Nekoare.ClickRecolor.Editor.Preset
         private static readonly Vector4[] s_links = new Vector4[SeedArrayLength];
         private static readonly Vector4[] s_slotMaps = new Vector4[RecolorPresetEdit.MaxSlots];
         private static readonly Vector4[] s_slotBiases = new Vector4[RecolorPresetEdit.MaxSlots];
+        private static readonly Vector4[] s_islandAnchorMaps = new Vector4[RecolorPresetEdit.MaxIslandJoins];
+        private static readonly Vector4[] s_islandAnchorBiases = new Vector4[RecolorPresetEdit.MaxIslandJoins];
+        private static readonly Vector4[] s_islandEndMaps = new Vector4[RecolorPresetEdit.MaxIslandJoins];
+        private static readonly Vector4[] s_islandEndBiases = new Vector4[RecolorPresetEdit.MaxIslandJoins];
         private static RenderTexture s_noAnchors;
 
         private static readonly int SrcId = Shader.PropertyToID("Src");
@@ -79,6 +83,12 @@ namespace Nekoare.ClickRecolor.Editor.Preset
         private static readonly int StrengthId = Shader.PropertyToID("Strength");
         private static readonly int GammaId = Shader.PropertyToID("Gamma");
         private static readonly int ShadowDepthId = Shader.PropertyToID("ShadowDepth");
+        private static readonly int IslandsId = Shader.PropertyToID("Islands");
+        private static readonly int UseIslandsId = Shader.PropertyToID("UseIslands");
+        private static readonly int IslandAnchorMapsId = Shader.PropertyToID("IslandAnchorMaps");
+        private static readonly int IslandAnchorBiasesId = Shader.PropertyToID("IslandAnchorBiases");
+        private static readonly int IslandEndMapsId = Shader.PropertyToID("IslandEndMaps");
+        private static readonly int IslandEndBiasesId = Shader.PropertyToID("IslandEndBiases");
 
         /// <summary>ぼかしの半径の下限（画素）。小さなテクスチャでも細かい明暗をならす</summary>
         internal const int MinBridgeBlurRadius = 2;
@@ -259,6 +269,78 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             }
         }
 
+        /// <summary>
+        /// 「同じ色にする」の島の上書きの地図（R8・width×height）。islandJoins の k 番目の 1 つ目の島に k / 255、ほかは NoSeed。
+        /// 1 つ目の Renderer が範囲に無い・このテクスチャを使わない・三角形が外の上書きは塗らない。1 つも塗らなければ null。
+        /// 色は描くたびに ApplyOffset で決めるので、地図は島の場所だけで決まる
+        /// </summary>
+        internal static RenderTexture BuildIslands(int width, int height, IReadOnlyCollection<Renderer> rangeRenderers,
+            IReadOnlyList<(Mesh mesh, int submesh, Vector2 uvScale, Vector2 uvOffset)> rangeUsers, RecolorPresetEdit preset)
+        {
+            if (preset?.islandJoins == null || preset.islandJoins.Count == 0 || rangeRenderers == null || rangeUsers == null) return null;
+            if (!IsAvailable || !UvRasterizer.IsAvailable || !Morphology.IsAvailable) return null;
+            var trianglesOfJoin = new Dictionary<int, List<Vector2>>();
+            int count = Mathf.Min(preset.islandJoins.Count, RecolorPresetEdit.MaxIslandJoins);
+            for (int k = 0; k < count; k++)
+            {
+                var join = preset.islandJoins[k];
+                if (join.renderer == null || !Contains(rangeRenderers, join.renderer)) continue;
+                var mesh = RendererMeshAccess.GetSharedMesh(join.renderer);
+                int chart = PresetJoins.ChartOf(mesh, join.submesh, join.triangle);
+                if (chart < 0 || mesh.uv == null || mesh.uv.Length == 0) continue;
+                var table = UvChartDetector.GetOrBuild(mesh, join.submesh);
+                var uv = mesh.uv;
+                var triangles = mesh.GetTriangles(join.submesh);
+                foreach (var user in rangeUsers)
+                {
+                    if (user.mesh != mesh || user.submesh != join.submesh) continue;
+                    if (!trianglesOfJoin.TryGetValue(k, out var list)) trianglesOfJoin[k] = list = new List<Vector2>();
+                    for (int t = 0; t < table.chartOfTriangle.Length; t++)
+                    {
+                        if (table.chartOfTriangle[t] == chart) UvRasterizer.AppendTriangle(list, uv, triangles, t, width, height, user.uvScale, user.uvOffset);
+                    }
+                }
+            }
+            if (trianglesOfJoin.Count == 0) return null;
+
+            var islands = MaskTextures.Create(width, height, "ClickRecolor_PresetIslands");
+            var stamp = MaskTextures.GetTemporary(width, height);
+            try
+            {
+                Fill(islands, NoSeed);
+                var shader = Compute;
+                foreach (var pair in trianglesOfJoin)
+                {
+                    UvRasterizer.Clear(stamp);
+                    UvRasterizer.Draw(stamp, pair.Value);
+                    // BuildAnchors と同じく、三角形の縁の塗り残しを埋める（島の中に上書きの掛からない点が並ばないように）
+                    Morphology.Close(stamp, 1);
+                    shader.SetTexture(s_kernelStamp, StampId, stamp);
+                    shader.SetTexture(s_kernelStamp, OutMaskId, islands);
+                    shader.SetInt(WidthId, width);
+                    shader.SetInt(HeightId, height);
+                    shader.SetInt(AnchorId, pair.Key);
+                    shader.Dispatch(s_kernelStamp, Groups(width), Groups(height), 1);
+                }
+                return islands;
+            }
+            catch
+            {
+                MaskTextures.Destroy(islands);
+                throw;
+            }
+            finally
+            {
+                RenderTexture.ReleaseTemporary(stamp);
+            }
+        }
+
+        private static bool Contains(IReadOnlyCollection<Renderer> renderers, Renderer renderer)
+        {
+            foreach (var r in renderers) if (r == renderer) return true;
+            return false;
+        }
+
         /// <summary>labels の枠 slot の重み（0〜1）を dst（R8・enableRandomWrite・labels と同じ大きさ）へ書く。slot が負ならどれかの枠に入っている重み</summary>
         internal static void Extract(RenderTexture labels, int slot, RenderTexture dst)
         {
@@ -277,7 +359,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
         /// 枠ごとの変え方は、陰影の座標（PresetSplit.Embed）で、その枠のいちばん前の種の色を枠の色へ移すもの（PresetSplit.SlotMap）。
         /// 同じ枠の種どうしは同じ変え方なので、枠の中の陰影やグラデーションはそのまま残る。どの枠にも入らない画素は src のまま
         /// </summary>
-        internal static void ApplyOffset(Texture src, RenderTexture labels, RenderTexture dst, RecolorPresetEdit preset)
+        internal static void ApplyOffset(Texture src, RenderTexture labels, RenderTexture islands, RenderTexture dst, RecolorPresetEdit preset)
         {
             var shader = Compute;
             if (shader == null || src == null || labels == null || dst == null || preset == null) return;
@@ -286,6 +368,9 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             SetSlotMaps(preset);
             shader.SetVectorArray(SlotMapsId, s_slotMaps);
             shader.SetVectorArray(SlotBiasesId, s_slotBiases);
+            SetIslandOverrides(shader, preset);
+            shader.SetTexture(s_kernelOffset, IslandsId, islands != null ? islands : NoAnchors);
+            shader.SetInt(UseIslandsId, islands != null ? 1 : 0);
             shader.SetFloat(ReferenceLightnessId, preset.referenceLightness);
             shader.SetFloat(ShadeSigmaId, PresetSplit.ShadeSigma);
             shader.SetFloat(ShadeFloorId, PresetSplit.ShadeFloor);
@@ -361,10 +446,38 @@ namespace Nekoare.ClickRecolor.Editor.Preset
                 done[slot] = true;
                 var target = preset.slotColors[slot].linear;
                 var targetLab = Adjusted(OklabConverter.LinearRGBToOklab(new Vector3(target.r, target.g, target.b)), preset);
-                (s_slotMaps[slot], s_slotBiases[slot]) = PresetSplit.SlotMap(preset.seeds[i], targetLab, preset.referenceLightness);
+                float chromaFloor = PresetSplit.SlotChromaFloor(preset.seeds, preset.seedSlots, slot, preset.referenceLightness);
+                (s_slotMaps[slot], s_slotBiases[slot]) = PresetSplit.SlotMap(preset.seeds[i], targetLab, preset.referenceLightness, chromaFloor);
                 // z に目標の明るさを入れる（島の 2 色をつなぐ幅を、目標の明るさの差に合わせて広げるため）
                 s_slotBiases[slot].z = targetLab.x;
             }
+        }
+
+        /// <summary>島の上書きの変え方をシェーダーへ渡す（SetSlotMaps のあとに呼ぶ。2 つ目の島の今の色は枠の変え方で決まるため）。効かない上書きは w = 0</summary>
+        private static void SetIslandOverrides(ComputeShader shader, RecolorPresetEdit preset)
+        {
+            System.Array.Clear(s_islandAnchorMaps, 0, s_islandAnchorMaps.Length);
+            System.Array.Clear(s_islandAnchorBiases, 0, s_islandAnchorBiases.Length);
+            System.Array.Clear(s_islandEndMaps, 0, s_islandEndMaps.Length);
+            System.Array.Clear(s_islandEndBiases, 0, s_islandEndBiases.Length);
+            int count = preset.islandJoins == null ? 0 : Mathf.Min(preset.islandJoins.Count, RecolorPresetEdit.MaxIslandJoins);
+            int seedCount = preset.seeds == null ? 0 : Mathf.Min(preset.seeds.Count, RecolorPresetEdit.MaxSeeds);
+            var seeds = seedCount > 0 ? preset.seeds.GetRange(0, seedCount) : new List<Vector3>();
+            for (int k = 0; k < count; k++)
+            {
+                var resolved = PresetIslandJoins.Resolve(preset.islandJoins[k], seeds, preset.seedSlots, s_slotMaps, s_slotBiases,
+                    preset.lightnessWeight, preset.chromaWeight, preset.referenceLightness);
+                if (!resolved.HasValue) continue;
+                var o = resolved.Value;
+                s_islandAnchorMaps[k] = new Vector4(o.anchorMap.x, o.anchorMap.y, o.anchorMap.z, 1f);
+                s_islandAnchorBiases[k] = o.anchorBias;
+                s_islandEndMaps[k] = new Vector4(o.endMap.x, o.endMap.y, o.endMap.z, o.hasEnd ? 1f : 0f);
+                s_islandEndBiases[k] = o.endBias;
+            }
+            shader.SetVectorArray(IslandAnchorMapsId, s_islandAnchorMaps);
+            shader.SetVectorArray(IslandAnchorBiasesId, s_islandAnchorBiases);
+            shader.SetVectorArray(IslandEndMapsId, s_islandEndMaps);
+            shader.SetVectorArray(IslandEndBiasesId, s_islandEndBiases);
         }
 
         /// <summary>

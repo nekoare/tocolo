@@ -99,6 +99,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             /// 同じ編集の部分はみな同じ地図を指す
             /// </summary>
             public RenderTexture labels;
+            /// <summary>「同じ色にする」の島の上書きの地図（PresetLabels.BuildIslands。MaskCache 所有。上書きが無ければ null）。同じ編集の部分はみな同じ地図を指す</summary>
+            public RenderTexture islands;
             /// <summary>labels から取り出す枠の番号（preset.slotColors の添字）</summary>
             public int slot;
 
@@ -520,7 +522,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
 
             var source = CreateSourceWorkTexture(sourceAsset, size);
             if (source == null) return null;
-            RenderTexture rangeCoverage = null, anchors = null, labels = null, combined = null;
+            RenderTexture rangeCoverage = null, anchors = null, labels = null, islands = null, combined = null;
             var slotMasks = new List<RenderTexture>();
             try
             {
@@ -533,6 +535,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 anchors = BuildPresetAnchors(source, rangeCoverage, rangeUsers, preset);
                 labels = Preset.PresetLabels.Build(source, rangeCoverage, fullCoverage, anchors, preset);
                 if (labels == null) return null;
+                islands = Preset.PresetLabels.BuildIslands(labels.width, labels.height, Preset.PresetCarriers.RangeRenderers(preset), rangeUsers, preset);
 
                 combined = MaskTextures.Create(labels.width, labels.height, "ClickRecolor_PresetMask");
                 Preset.PresetLabels.Extract(labels, -1, combined);
@@ -548,7 +551,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 for (int i = 0; i < slots.Count; i++)
                 {
                     if (stats[i].count == 0) continue;
-                    parts.Add(new EditJob.Part { labels = labels, slot = slots[i], stats = stats[i] });
+                    parts.Add(new EditJob.Part { labels = labels, islands = islands, slot = slots[i], stats = stats[i] });
                 }
                 if (parts.Count == 0) return null;
 
@@ -557,6 +560,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 // 所有権はキャッシュへ移った
                 combined = null;
                 labels = null;
+                islands = null;
                 return job;
             }
             finally
@@ -565,6 +569,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                 MaskTextures.Destroy(rangeCoverage);
                 MaskTextures.Destroy(anchors);
                 MaskTextures.Destroy(labels);
+                MaskTextures.Destroy(islands);
                 MaskTextures.Destroy(combined);
                 DestroyWorkTexture(source);
             }
@@ -1735,7 +1740,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
                             // プリセットの部分はどれも同じ地図を持つので、地図から全部の枠の色を 1 回で変える。
                             // 枠ごとに Shift を掛けない: 枠ごとの統計で明るさを引き伸ばすと、グラデーションが途中で別の枠に
                             // 切り替わる所で明るさが跳ねてまだらになる
-                            Preset.PresetLabels.ApplyOffset(current, shiftParts[0].labels, spare, job.edit.preset);
+                            Preset.PresetLabels.ApplyOffset(current, shiftParts[0].labels, shiftParts[0].islands, spare, job.edit.preset);
                             (current, spare) = (spare, current);
                             continue;
                         }

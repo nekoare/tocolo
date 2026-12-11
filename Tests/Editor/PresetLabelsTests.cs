@@ -470,7 +470,7 @@ namespace Nekoare.ClickRecolor.Tests
         {
             var dst = RecolorPipeline.CreateWorkTexture(Size, Size, "PresetLabelsTests_Offset");
             _works.Add(dst);
-            PresetLabels.ApplyOffset(source, labels, dst, preset);
+            PresetLabels.ApplyOffset(source, labels, null, dst, preset);
             return ReadLinear(dst);
         }
 
@@ -692,6 +692,43 @@ namespace Nekoare.ClickRecolor.Tests
             var lab = LabOf(result[5 * Size + Size - 2]);
             Assert.That(lab.x, Is.LessThan(0.985f), "真っ白にならない");
             Assert.That(new Vector2(lab.y, lab.z).magnitude, Is.GreaterThan(0.02f), "水色の色味が残る");
+        }
+
+        /// <summary>左半分がピンク・右半分が灰色の板を、2 つの種を同じ枠（近い色をまとめた枠）に入れて水色へ変える</summary>
+        private Color[] OffsetMergedPinkGray()
+        {
+            var pink = new Vector3(0.6f, 0.12f, 0.03f);
+            var gray = new Vector3(0.62f, 0.003f, 0.002f);
+            var source = MakeSource((x, y) => FromLab(x < Size / 2 ? pink : gray));
+            var preset = Preset((FromLab(pink), 0), (FromLab(gray), 0));
+            preset.slotColors.Add(Cyan);
+            preset.referenceLightness = 0.6f;
+            preset.maxDistance = 10f;
+            var labels = BuildLabelsRt(source, Everywhere("Range"), Everywhere("Full"), preset);
+            return Offset(source, labels, preset);
+        }
+
+        private static Vector3 CyanLab => OklabConverter.LinearRGBToOklab(new Vector3(Cyan.linear.r, Cyan.linear.g, Cyan.linear.b));
+
+        [Test]
+        public void 近い色をまとめた枠の灰色の所にも_枠の色の色味が付く()
+        {
+            var result = OffsetMergedPinkGray();
+
+            var gray = LabOf(result[5 * Size + Size - 2]);
+            var target = CyanLab;
+            float chroma = new Vector2(gray.y, gray.z).magnitude;
+            Assert.That(chroma, Is.GreaterThan(0.7f * new Vector2(target.y, target.z).magnitude), "灰色のまま残らない");
+            Assert.That(Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(gray.z, gray.y) * Mathf.Rad2Deg, Mathf.Atan2(target.z, target.y) * Mathf.Rad2Deg)),
+                Is.LessThan(20f), "水色の色相");
+        }
+
+        [Test]
+        public void 近い色をまとめた枠でも_いちばん前の種の所はちょうど枠の色になる()
+        {
+            var result = OffsetMergedPinkGray();
+
+            AssertLinear(result[5 * Size + 2], Cyan.linear, 0.02f, "ピンクの所は水色");
         }
 
         [Test]

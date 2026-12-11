@@ -35,6 +35,7 @@ RWTexture2D<float4> Out;      // CSPresetLabel / CSPresetDilate / CSPresetOffset
 RWTexture2D<float> OutMask;   // CSPresetExtract / CSPresetSeed / CSPresetStampAnchor / CSPresetBridgeBlur
 Texture2D<float> BridgeIn;    // CSPresetBridgeBlur: 前の向きでぼかした明るさ（BlurFromSrc が 0 のとき）
 Texture2D<float> BridgeLightness; // CSPresetOffset: 島の中でぼかした Oklab の明るさ（島の 2 色をつなぐ t に使う）
+Texture2D<float> Islands;     // CSPresetOffset: 「同じ色にする」の島の上書きの番号 / 255（NO_SEED なら上書きなし。Out と同じ大きさ）
 int2 BlurStep;                // CSPresetBridgeBlur: ぼかす向き（(1,0) か (0,1)）
 int BlurRadius;               // CSPresetBridgeBlur: ぼかしの半径（画素）
 int BlurFromSrc;              // CSPresetBridgeBlur: 1 なら Src の明るさを、0 なら BridgeIn をぼかす
@@ -64,6 +65,14 @@ float Strength;               // 不透明度（0 で元の色、1 で枠の色�
 float Gamma;                  // 変えたあとの線形 RGB に掛けるガンマ（1 で変えない）
 float ShadowDepth;            // 陰影の暗さ（種より暗い所の暗くなり方の倍率。1 で変えない）
 float ShadeFloor;
+// CSPresetOffset: Islands を読むか（読まないときは上書きなし。UseAnchors と同じく、1×1 のテクスチャを渡すだけでは足りない）
+int UseIslands;
+// CSPresetOffset: 島の上書きごとの変え方（PresetIslandJoins.IslandOverride）。Maps の xyz は SlotMaps と同じ、Biases は (色味に足す量 x, y, 目標の明るさ, 種の明るさ)。
+// IslandAnchorMaps の w が 1 なら効く上書き、IslandEndMaps の w が 1 なら端へつなぐ
+float4 IslandAnchorMaps[16];
+float4 IslandAnchorBiases[16];
+float4 IslandEndMaps[16];
+float4 IslandEndBiases[16];
 
 int ToIndex(float v)
 {
@@ -87,6 +96,20 @@ int FarEndOf(int packed)
 {
     int end = packed & 15;
     return packed == NO_SEED || end == NO_PACKED_SEED ? NO_SEED : end;
+}
+
+// 島の 2 色をつなぐ t（端の種の明るさ endL で 0、基準の種の明るさ anchorL で 1）。bridge は島の中でぼかした明るさ
+// t は Oklab の明るさで測り、両端をなだらかにする。陰影の座標の対数の明るさで測ると、見た目の明るさで描いたグラデーションでは
+// 暗い側で t が速く進む。端をなだらかにしないと、暗い端・基準のまま変わらない所との境目が角になって線に見える
+// 目標の明るさの差（anchorTarget − endTarget）が元の差の MAX_BRIDGE_GAIN 倍を超える島は、つなぐ幅を中央から広げる。広げないと、元の少しの明暗が
+// 大きな明るさの差に引き伸ばされて、2 色がぱきっと分かれる。広げたぶん端・基準の所は相手の色が少し混ざる
+float BridgeT(float anchorL, float endL, float anchorTarget, float endTarget, float bridge)
+{
+    float span = anchorL - endL;
+    float safeSpan = abs(span) < 1e-5 ? (span < 0.0 ? -1e-5 : 1e-5) : span;
+    float widen = max(1.0, abs(anchorTarget - endTarget) / (MAX_BRIDGE_GAIN * abs(safeSpan)));
+    float middle = 0.5 * (anchorL + endL);
+    return smoothstep(0.0, 1.0, saturate(0.5 + (bridge - middle) / (safeSpan * widen)));
 }
 
 float WeightedDistance(float3 lab, float3 seed)
@@ -334,23 +357,35 @@ void CSPresetOffset(uint3 id : SV_DispatchThreadID)
             int endSlot = farEnd != NO_SEED && farEnd < SeedCount ? (int)round(Seeds[farEnd].w) : -1;
             if (endSlot >= 0 && endSlot < 16 && endSlot != anchorSlot)
             {
-                // t は Oklab の明るさで測り、両端をなだらかにする。陰影の座標の対数の明るさで測ると、見た目の明るさで描いたグラデーションでは
-                // 暗い側で t が速く進む。端をなだらかにしないと、暗い端・基準のまま変わらない所との境目が角になって線に見える
-                // 目標の明るさの差が元の差の MAX_BRIDGE_GAIN 倍を超える島は、つなぐ幅を中央から広げる。広げないと、元の少しの明暗が
-                // 大きな明るさの差に引き伸ばされて、2 色がぱきっと分かれる。広げたぶん端・基準の所は相手の色が少し混ざる
-                float span = Seeds[anchor].x - Seeds[farEnd].x;
-                float safeSpan = abs(span) < 1e-5 ? (span < 0.0 ? -1e-5 : 1e-5) : span;
-                float targetSpan = abs(SlotBiases[anchorSlot].z - SlotBiases[endSlot].z);
-                float widen = max(1.0, targetSpan / (MAX_BRIDGE_GAIN * abs(safeSpan)));
-                float middle = 0.5 * (Seeds[anchor].x + Seeds[farEnd].x);
                 // t は島の中でぼかした明るさで測る。画素ごとの明るさで測ると、星空の柄のような細かい明暗がそのまま 2 色のまだらになる。
                 // 色の濃淡そのもの（map を掛ける lab）は元の画素のままなので、陰影や柄の明暗は残る
-                float t = smoothstep(0.0, 1.0, saturate(0.5 + (BridgeLightness[id.xy] - middle) / (safeSpan * widen)));
+                float t = BridgeT(Seeds[anchor].x, Seeds[farEnd].x, SlotBiases[anchorSlot].z, SlotBiases[endSlot].z, BridgeLightness[id.xy]);
                 map = lerp(SlotMaps[endSlot].xyz, map, t);
                 bias = lerp(SlotBiases[endSlot].xy, bias, t);
                 targetLightness = lerp(SlotBiases[endSlot].z, targetLightness, t);
                 reference = lerp(EmbedLightness(Seeds[farEnd].x), reference, t);
             }
+        }
+    }
+    // 「同じ色にする」の島の上書きは、島の基準の経路の値を上書きの変え方に差し替える（端があれば同じやり方でつなぐ）。
+    // 枠の重み（amount）は地図のまま: 上書きは色だけを変え、範囲の表示やマスクの枠は元の島の枠のまま数える
+    int island = UseIslands != 0 ? ToIndex(Islands[id.xy]) : NO_SEED;
+    if (island >= 0 && island < 16 && IslandAnchorMaps[island].w > 0.5)
+    {
+        float4 anchorBias = IslandAnchorBiases[island];
+        map = IslandAnchorMaps[island].xyz;
+        bias = anchorBias.xy;
+        targetLightness = anchorBias.z;
+        reference = EmbedLightness(anchorBias.w);
+        total = 1.0;
+        if (IslandEndMaps[island].w > 0.5)
+        {
+            float4 endBias = IslandEndBiases[island];
+            float t = BridgeT(anchorBias.w, endBias.w, anchorBias.z, endBias.z, BridgeLightness[id.xy]);
+            map = lerp(IslandEndMaps[island].xyz, map, t);
+            bias = lerp(endBias.xy, bias, t);
+            targetLightness = lerp(endBias.z, targetLightness, t);
+            reference = lerp(EmbedLightness(endBias.w), reference, t);
         }
     }
     if (total <= 0.0)

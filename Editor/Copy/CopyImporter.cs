@@ -167,6 +167,7 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 }
                 preset.excludedRenderers = FindRenderers(targetRoot, entry.excludedPaths);
                 preset.offRenderers = FindRenderers(targetRoot, entry.offPaths);
+                preset.islandJoins = MoveIslandJoins(targetRoot, preset.islandJoins, entry.islandPaths);
                 preset.textures = PresetApply.MainTextures(PresetCarriers.RangeRenderers(preset));
                 if (preset.textures.Count == 0)
                 {
@@ -176,6 +177,27 @@ namespace Nekoare.ClickRecolor.Editor.Copy
                 planned.Add(preset);
             }
             return planned;
+        }
+
+        /// <summary>
+        /// 島の上書きを、パスで移す先の Renderer に付け直す。見つからない（パスが無い・空・Renderer でない）上書きは捨てる:
+        /// 残すと Renderer の無い上書きが一覧に「効いていない」と並ぶだけで、直す手がかりが無い
+        /// </summary>
+        private static List<RecolorPresetIslandJoin> MoveIslandJoins(Transform targetRoot, List<RecolorPresetIslandJoin> joins, List<string> paths)
+        {
+            var result = new List<RecolorPresetIslandJoin>();
+            if (joins == null || paths == null) return result;
+            for (int i = 0; i < joins.Count && i < paths.Count; i++)
+            {
+                if (string.IsNullOrEmpty(paths[i])) continue;
+                var found = CopyAnchor.FindByPath(targetRoot, paths[i]);
+                var renderer = found != null ? found.GetComponent<Renderer>() : null;
+                if (renderer == null) continue;
+                var join = joins[i];
+                join.renderer = renderer;
+                result.Add(join);
+            }
+            return result;
         }
 
         private static List<Renderer> FindRenderers(Transform targetRoot, List<string> paths)

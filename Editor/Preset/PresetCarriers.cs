@@ -133,6 +133,17 @@ namespace Nekoare.ClickRecolor.Editor.Preset
                     h = h * 31 + preset.seedSlots.Count;
                     foreach (var slot in preset.seedSlots) h = h * 31 + slot;
                 }
+                // 島の上書きは場所（地図）だけを鍵に入れる。色は描くたびに決めるので、AllHash の枠の色に従う
+                if (preset.islandJoins != null)
+                {
+                    h = h * 31 + preset.islandJoins.Count;
+                    foreach (var join in preset.islandJoins)
+                    {
+                        h = h * 31 + (join.renderer != null ? join.renderer.GetInstanceID() : 0);
+                        h = h * 31 + join.submesh;
+                        h = h * 31 + join.triangle;
+                    }
+                }
                 h = h * 31 + preset.lightnessWeight.GetHashCode();
                 h = h * 31 + preset.chromaWeight.GetHashCode();
                 h = h * 31 + preset.maxDistance.GetHashCode();

@@ -152,6 +152,45 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
+        public void 配色の島の上書きは_移す先の同じ場所のメッシュに付く()
+        {
+            var hairMesh = _kit.MakeMesh("Hair");
+            var bodyMesh = _kit.MakeMesh("Body");
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var (a, hairA, _) = MakeAvatar("A", hairMesh, bodyMesh, tex, tex);
+            var (b, hairB, _) = MakeAvatar("B", hairMesh, bodyMesh, tex, tex);
+            var source = a.AddComponent<ClickRecolor>();
+            var preset = MakePreset(source, tex, hairA.gameObject);
+            preset.islandJoins.Add(new RecolorPresetIslandJoin { renderer = hairA, submesh = 0, triangle = 2, fromAnchor = new Vector3(0.6f, 0.1f, 0.05f) });
+
+            CopyImporter.Apply(b, Export(source), ImportMode.Add);
+
+            var moved = b.GetComponent<ClickRecolor>().presetEdits[0];
+            Assert.AreEqual(1, moved.islandJoins.Count);
+            Assert.AreSame(hairB, moved.islandJoins[0].renderer);
+            Assert.AreEqual(2, moved.islandJoins[0].triangle);
+            Assert.AreEqual(new Vector3(0.6f, 0.1f, 0.05f), moved.islandJoins[0].fromAnchor);
+        }
+
+        [Test]
+        public void 移す先に無いメッシュの島の上書きは_捨てる()
+        {
+            var hairMesh = _kit.MakeMesh("Hair");
+            var bodyMesh = _kit.MakeMesh("Body");
+            var tex = _kit.MakeTextureAsset(Color.red);
+            var (a, hairA, _) = MakeAvatar("A", hairMesh, bodyMesh, tex, tex);
+            var (b, _, _) = MakeAvatar("B", hairMesh, bodyMesh, tex, tex);
+            var extra = _kit.AddRenderer(a, "Extra", hairMesh, tex);
+            var source = a.AddComponent<ClickRecolor>();
+            var preset = MakePreset(source, tex, hairA.gameObject);
+            preset.islandJoins.Add(new RecolorPresetIslandJoin { renderer = extra, submesh = 0, triangle = 2 });
+
+            CopyImporter.Apply(b, Export(source), ImportMode.Add);
+
+            CollectionAssert.IsEmpty(b.GetComponent<ClickRecolor>().presetEdits[0].islandJoins);
+        }
+
+        [Test]
         public void 書き出しの一覧には_適用先が残っているプリセットの編集だけが出る()
         {
             var tex = _kit.MakeTextureAsset(Color.red);

@@ -845,5 +845,193 @@ namespace Nekoare.ClickRecolor.Tests
 
             Assert.That(_component.presetEdits, Is.Empty);
         }
+
+        [Test]
+        public void 前の配色と一部重なる物に別の配色を当てると_前の配色ではそのメッシュだけOFFになる()
+        {
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            var first = Apply(new[] { a, b });
+
+            var second = Apply(new[] { a });
+
+            Assert.That(_component.presetEdits, Is.EqualTo(new[] { first, second }));
+            Assert.That(PresetApply.IsRendererOn(first, a.GetComponent<Renderer>()), Is.False, "重なったメッシュは後の配色に任せる");
+            Assert.That(PresetApply.IsRendererOn(first, b.GetComponent<Renderer>()), Is.True);
+            Assert.That(PresetApply.IsRendererOn(second, a.GetComponent<Renderer>()), Is.True);
+        }
+
+        [Test]
+        public void 親に当てた配色の子に別の配色を当てると_親の配色ではその子のメッシュだけOFFになる()
+        {
+            var parent = new GameObject("Parent");
+            parent.transform.SetParent(_root.transform, false);
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            a.transform.SetParent(parent.transform, false);
+            b.transform.SetParent(parent.transform, false);
+            var onParent = Apply(new[] { parent });
+
+            Apply(new[] { a });
+
+            Assert.That(PresetApply.IsRendererOn(onParent, a.GetComponent<Renderer>()), Is.False);
+            Assert.That(PresetApply.IsRendererOn(onParent, b.GetComponent<Renderer>()), Is.True);
+        }
+
+        [Test]
+        public void 前の配色のメッシュが全部重なると_前の配色の編集は消える()
+        {
+            var parent = new GameObject("Parent");
+            parent.transform.SetParent(_root.transform, false);
+            var a = AddPlate("A");
+            a.transform.SetParent(parent.transform, false);
+            Apply(new[] { a });
+
+            var onParent = Apply(new[] { parent });
+
+            Assert.That(_component.presetEdits, Is.EqualTo(new[] { onParent }));
+        }
+
+        [Test]
+        public void 重ならない物に別の配色を当てても_前の配色のメッシュはOFFにならない()
+        {
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            var first = Apply(new[] { a });
+
+            Apply(new[] { b });
+
+            Assert.That(PresetApply.IsRendererOn(first, a.GetComponent<Renderer>()), Is.True);
+            Assert.That(first.offRenderers ?? new List<Renderer>(), Is.Empty);
+        }
+
+        [Test]
+        public void 重ねて当てたのを取り消すと_前の配色のメッシュも1回でONに戻る()
+        {
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            var firstId = Apply(new[] { a, b }).id;
+            Undo.IncrementCurrentGroup();
+
+            Apply(new[] { a });
+            Undo.PerformUndo();
+
+            Assert.That(_component.presetEdits.Count, Is.EqualTo(1));
+            Assert.That(_component.presetEdits[0].id, Is.EqualTo(firstId));
+            Assert.That(PresetApply.IsRendererOn(_component.presetEdits[0], a.GetComponent<Renderer>()), Is.True);
+        }
+
+        [Test]
+        public void 前の配色でOFFになったメッシュをONに戻すと_後の配色ではそのメッシュがOFFになる()
+        {
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            var c = AddPlate("C");
+            var first = Apply(new[] { a, b });
+            var second = Apply(new[] { a, c });
+
+            Assert.That(PresetApply.SetRendererOn(_component, first, a.GetComponent<Renderer>(), true), Is.True);
+
+            Assert.That(PresetApply.IsRendererOn(first, a.GetComponent<Renderer>()), Is.True);
+            Assert.That(PresetApply.IsRendererOn(second, a.GetComponent<Renderer>()), Is.False, "最後に操作した方を優先する");
+            Assert.That(PresetApply.IsRendererOn(second, c.GetComponent<Renderer>()), Is.True);
+        }
+
+        [Test]
+        public void 当てたときに無効のメッシュは_チェックを外して色を読まない()
+        {
+            var shown = AddPlate("Shown");
+            var hidden = AddPlate("Hidden");
+            hidden.SetActive(false);
+
+            var preset = Apply(new[] { shown, hidden });
+
+            var renderer = hidden.GetComponent<Renderer>();
+            Assert.That(preset.offRenderers, Is.EqualTo(new[] { renderer }));
+            Assert.That(preset.excludedRenderers, Does.Contain(renderer));
+        }
+
+        [Test]
+        public void 当てたときにRendererを切ってあるメッシュも_チェックを外す()
+        {
+            var shown = AddPlate("Shown");
+            var hidden = AddPlate("Hidden");
+            hidden.GetComponent<Renderer>().enabled = false;
+
+            var preset = Apply(new[] { shown, hidden });
+
+            Assert.That(preset.offRenderers, Is.EqualTo(new[] { hidden.GetComponent<Renderer>() }));
+        }
+
+        [Test]
+        public void 当てたときに目のアイコンで隠したメッシュも_チェックを外す()
+        {
+            var shown = AddPlate("Shown");
+            var hidden = AddPlate("Hidden");
+            SceneVisibilityManager.instance.Hide(hidden, false);
+            try
+            {
+                var preset = Apply(new[] { shown, hidden });
+
+                Assert.That(preset.offRenderers, Is.EqualTo(new[] { hidden.GetComponent<Renderer>() }));
+            }
+            finally
+            {
+                SceneVisibilityManager.instance.Show(hidden, false);
+            }
+        }
+
+        [Test]
+        public void 適用先のメッシュが全部見えていないときは_全部に当てる()
+        {
+            var hidden = AddPlate("Hidden");
+            hidden.SetActive(false);
+
+            var preset = Apply(new[] { hidden });
+
+            Assert.That(preset, Is.Not.Null);
+            Assert.That(preset.offRenderers, Is.Empty);
+        }
+
+        [Test]
+        public void 当て直しても_前から適用先にあるメッシュのチェックは見え方で変えない()
+        {
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            var first = Apply(new[] { a, b });
+            b.SetActive(false);
+
+            var again = Apply(new[] { a, b });
+
+            Assert.That(again, Is.SameAs(first));
+            Assert.That(again.offRenderers, Is.Empty);
+        }
+
+        [Test]
+        public void 適用先に足した物のうち_見えていないメッシュだけチェックを外す()
+        {
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            var c = AddPlate("C");
+            var first = Apply(new[] { a });
+            c.SetActive(false);
+
+            var widened = PresetApply.Apply(_component, new[] { a, b, c }, Colors, SetId, 0f, replaceId: first.id);
+
+            Assert.That(widened, Is.SameAs(first));
+            Assert.That(widened.offRenderers, Is.EqualTo(new[] { c.GetComponent<Renderer>() }));
+        }
+
+        [Test]
+        public void プレビューで隠れている物は_有効でも見えていない() =>
+            Assert.That(PresetVisibility.IsVisible(activeInHierarchy: true, enabled: true, hiddenInScene: false, shownInPreview: false), Is.False);
+
+        [Test]
+        public void プレビューで出ている物は_無効でも見えている() =>
+            Assert.That(PresetVisibility.IsVisible(activeInHierarchy: false, enabled: false, hiddenInScene: false, shownInPreview: true), Is.True);
+
+        [Test]
+        public void 目のアイコンで隠した物は_プレビューで出ていても見えていない() =>
+            Assert.That(PresetVisibility.IsVisible(activeInHierarchy: true, enabled: true, hiddenInScene: true, shownInPreview: true), Is.False);
     }
 }

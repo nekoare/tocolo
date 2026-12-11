@@ -45,7 +45,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             if (component == null || preset?.seeds == null) return false;
             if (fromSeed < 0 || toSeed < 0 || fromSeed >= preset.seeds.Count || toSeed >= preset.seeds.Count || fromSeed == toSeed) return false;
 
-            Undo.RecordObject(component, "Tocolo: 同じ色にする");
+            Undo.RecordObject(component, "Tocolo: 同じ色にそろえる");
             if (preset.joins == null) preset.joins = new List<RecolorPresetJoin>();
             var resolved = Resolve(preset);
             for (int i = preset.joins.Count - 1; i >= 0; i--)
@@ -82,10 +82,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             var seeds = preset.seeds.GetRange(0, seedCount);
             var links = PresetIslands.ShadeLinks(seeds, preset.referenceLightness);
 
-            int x = Mathf.Clamp(Mathf.FloorToInt(Mathf.Repeat(uv.x, 1f) * width), 0, width - 1);
-            int y = Mathf.Clamp(Mathf.FloorToInt(Mathf.Repeat(uv.y, 1f) * height), 0, height - 1);
-            int pixelSeed = map[y * width + x];
-            if (pixelSeed >= seedCount) pixelSeed = -1;
+            int pixelSeed = PixelSeed(map, width, height, uv, seedCount);
 
             int anchor = -1;
             var table = UvChartDetector.GetOrBuild(mesh, submesh);
@@ -99,11 +96,181 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             return PresetIslands.DecidingSeed(pixelSeed, anchor, links);
         }
 
+        /// <summary>種の地図 map（width×height）の uv の画素の種。種が無い所は -1</summary>
+        private static int PixelSeed(byte[] map, int width, int height, Vector2 uv, int seedCount)
+        {
+            int x = Mathf.Clamp(Mathf.FloorToInt(Mathf.Repeat(uv.x, 1f) * width), 0, width - 1);
+            int y = Mathf.Clamp(Mathf.FloorToInt(Mathf.Repeat(uv.y, 1f) * height), 0, height - 1);
+            int seed = map[y * width + x];
+            return seed < seedCount ? seed : -1;
+        }
+
+        /// <summary>
+        /// Scene でクリックした所の UV の島。chart は UvChartDetector の島の番号、anchor・farEnd は描くときと同じ基準と端、ownEnd は島の上書きで使う端（PresetIslandJoins.ChooseOwnEnd）。
+        /// clicked はクリックした所の色を決めている種（SeedAt と同じ決め方。陰の画素はその元の色の種）
+        /// </summary>
+        internal struct IslandInfo
+        {
+            public Renderer renderer;
+            public Mesh mesh;
+            public int submesh;
+            public int triangle;
+            public int chart;
+            public int anchor;
+            public int farEnd;
+            public int ownEnd;
+            public int clicked;
+            public float chromaFloor;
+        }
+
+        /// <summary>
+        /// renderer のサブメッシュ submesh の三角形 triangleIndex（サブメッシュの中の番号）を含む島。種の数え方は SeedAt と同じ（長辺 CountMapMaxSize の作業 RT）。
+        /// renderer が編集の適用先に無い・読めない・島に種が無いときは false
+        /// </summary>
+        internal static bool TryGetIsland(RecolorPresetEdit preset, Renderer renderer, int submesh, int triangleIndex, Vector2 uv, Texture2D texture, out IslandInfo island)
+        {
+            island = default;
+            if (preset?.seeds == null || preset.seeds.Count == 0 || renderer == null || texture == null) return false;
+            var rangeRenderers = PresetCarriers.RangeRenderers(preset);
+            if (!rangeRenderers.Contains(renderer)) return false;
+            var mesh = RendererMeshAccess.GetSharedMesh(renderer);
+            if (mesh == null || submesh < 0 || submesh >= mesh.subMeshCount || mesh.uv == null || mesh.uv.Length == 0) return false;
+            var rangeUsers = RecolorPreview.CollectUsers(rangeRenderers, texture);
+            int userIndex = rangeUsers.FindIndex(u => u.Item1 == mesh && u.Item2 == submesh);
+            if (userIndex < 0) return false;
+            var table = UvChartDetector.GetOrBuild(mesh, submesh);
+            if (table == null || triangleIndex < 0 || triangleIndex >= table.chartOfTriangle.Length) return false;
+
+            var map = RecolorPipeline.ReadPresetSeedMap(texture, PresetLabels.CountMapMaxSize, rangeUsers, preset, out int width, out int height);
+            if (map == null || width == 0 || height == 0) return false;
+            int seedCount = Mathf.Min(preset.seeds.Count, RecolorPresetEdit.MaxSeeds);
+            var seeds = preset.seeds.GetRange(0, seedCount);
+            var links = PresetIslands.ShadeLinks(seeds, preset.referenceLightness);
+            var user = rangeUsers[userIndex];
+            var perChart = PresetIslands.CountSeedsPerChart(map, width, height, mesh.uv, mesh.GetTriangles(submesh), table.chartOfTriangle, table.chartCount,
+                user.Item3, user.Item4, seedCount);
+            int chart = table.chartOfTriangle[triangleIndex];
+            var counts = perChart[chart];
+            int anchor = PresetIslands.ChooseAnchor(counts, seeds, links, preset.referenceLightness);
+            if (anchor < 0) return false;
+            island = new IslandInfo
+            {
+                renderer = renderer,
+                mesh = mesh,
+                submesh = submesh,
+                triangle = triangleIndex,
+                chart = chart,
+                anchor = anchor,
+                farEnd = PresetIslands.ChooseFarEnd(counts, seeds, links, anchor, preset.seedSlots ?? new List<int>(), preset.referenceLightness),
+                ownEnd = PresetIslandJoins.ChooseOwnEnd(counts, seeds, links, anchor, preset.referenceLightness),
+                chromaFloor = IslandChromaFloor(counts, seeds, anchor, preset.referenceLightness),
+                clicked = ClickedSeed(PresetIslands.DecidingSeed(PixelSeed(map, width, height, uv, seedCount), anchor, links), counts, anchor),
+            };
+            return true;
+        }
+
+        /// <summary>島の色の開きで決めた色味の床。島の EndShare 以上ある種のうち、基準から色味のいちばん離れた物で決める（それより少ない種は境目の混ざりや点の色なので数えない）</summary>
+        private static float IslandChromaFloor(IReadOnlyList<int> counts, IReadOnlyList<Vector3> seeds, int anchor, float referenceLightness)
+        {
+            int total = 0;
+            for (int i = 0; i < counts.Count; i++) total += counts[i];
+            var others = new List<Vector3>();
+            for (int i = 0; i < counts.Count && i < seeds.Count; i++)
+                if (i != anchor && counts[i] > 0 && counts[i] >= PresetIslands.EndShare * total) others.Add(seeds[i]);
+            return PresetSplit.ChromaFloorFor(seeds[anchor], others, referenceLightness);
+        }
+
+        /// <summary>クリックした所の種。その島に画素の無い種（境目で隣の島の色を拾った）や種の無い所なら島の基準</summary>
+        private static int ClickedSeed(int deciding, IReadOnlyList<int> counts, int anchor) =>
+            deciding >= 0 && deciding < counts.Count && counts[deciding] > 0 ? deciding : anchor;
+
+        internal enum IslandJoinResult { Added, SameIsland, Full, Invalid }
+
+        /// <summary>
+        /// 島 from を、島 to の今の色にする上書きを足す（取り消し 1 回で戻る）。枠は分け直さない。
+        /// 同じ 1 つ目の島（同じ Renderer・サブメッシュ・島）の上書きがあれば置き換える。
+        /// from と to が同じ島なら SameIsland、置き換えずに MaxIslandJoins を超えるなら Full（どちらも何もしない）
+        /// </summary>
+        internal static IslandJoinResult AddIsland(ClickRecolor component, RecolorPresetEdit preset, IslandInfo from, IslandInfo to)
+        {
+            if (component == null || preset?.seeds == null || from.renderer == null || to.renderer == null) return IslandJoinResult.Invalid;
+            if (!ValidSeed(preset, from.anchor) || !ValidSeed(preset, to.anchor)) return IslandJoinResult.Invalid;
+            if (from.renderer == to.renderer && from.submesh == to.submesh && from.chart == to.chart) return IslandJoinResult.SameIsland;
+
+            bool IsFromIsland(RecolorPresetIslandJoin j) =>
+                j.renderer == from.renderer && j.submesh == from.submesh && ChartOf(from.mesh, j.submesh, j.triangle) == from.chart;
+            int kept = 0;
+            if (preset.islandJoins != null) foreach (var join in preset.islandJoins) if (!IsFromIsland(join)) kept++;
+            if (kept >= RecolorPresetEdit.MaxIslandJoins) return IslandJoinResult.Full;
+
+            // 合わせる先はクリックした所の色。島のグラデーションの端（基準・もう一方の端）をクリックしたときだけ、もう一方の色も持っていく
+            int toMain = ValidSeed(preset, to.clicked) ? to.clicked : to.anchor;
+            int toPartner = toMain == to.anchor ? to.farEnd : toMain == to.farEnd ? to.anchor : -1;
+            Undo.RecordObject(component, "Tocolo: 同じ色にそろえる");
+            if (preset.islandJoins == null) preset.islandJoins = new List<RecolorPresetIslandJoin>();
+            preset.islandJoins.RemoveAll(IsFromIsland);
+            preset.islandJoins.Add(new RecolorPresetIslandJoin
+            {
+                renderer = from.renderer,
+                submesh = from.submesh,
+                triangle = from.triangle,
+                fromAnchor = preset.seeds[from.anchor],
+                hasFromEnd = ValidSeed(preset, from.ownEnd),
+                fromEnd = ValidSeed(preset, from.ownEnd) ? preset.seeds[from.ownEnd] : default,
+                toAnchor = preset.seeds[toMain],
+                hasToEnd = ValidSeed(preset, toPartner),
+                toEnd = ValidSeed(preset, toPartner) ? preset.seeds[toPartner] : default,
+                chromaFloor = from.chromaFloor,
+            });
+            EditorUtility.SetDirty(component);
+            return IslandJoinResult.Added;
+        }
+
+        /// <summary>
+        /// 一覧に出す、島の上書きの変更先の色（変更先の基準の種の枠の色）。1 つ目の Renderer が適用先に無い・三角形が外・
+        /// 覚えた色に近い種が無い・変更先の種が枠に入っていなければ false（効いていない）
+        /// </summary>
+        internal static bool IslandTargetColor(RecolorPresetEdit preset, RecolorPresetIslandJoin join, out Color color)
+        {
+            color = default;
+            if (preset?.seeds == null || preset.seedSlots == null || preset.slotColors == null || join.renderer == null) return false;
+            if (!PresetCarriers.RangeRenderers(preset).Contains(join.renderer)) return false;
+            if (ChartOf(RendererMeshAccess.GetSharedMesh(join.renderer), join.submesh, join.triangle) < 0) return false;
+            var seeds = preset.seeds.GetRange(0, Mathf.Min(preset.seeds.Count, RecolorPresetEdit.MaxSeeds));
+            int from = PresetSplit.Nearest(join.fromAnchor, seeds, preset.lightnessWeight, preset.chromaWeight, PresetSplit.NearDistance);
+            int to = PresetSplit.Nearest(join.toAnchor, seeds, preset.lightnessWeight, preset.chromaWeight, PresetSplit.NearDistance);
+            if (from < 0 || to < 0 || to >= preset.seedSlots.Count) return false;
+            int slot = preset.seedSlots[to];
+            if (slot < 0 || slot >= preset.slotColors.Count) return false;
+            color = preset.slotColors[slot];
+            return true;
+        }
+
+        /// <summary>index 番目の島の上書きを外す（取り消し 1 回で戻る）。番号が外なら false</summary>
+        internal static bool RemoveIsland(ClickRecolor component, RecolorPresetEdit preset, int index)
+        {
+            if (component == null || preset?.islandJoins == null || index < 0 || index >= preset.islandJoins.Count) return false;
+            Undo.RecordObject(component, "Tocolo: 同じ色にそろえる指定を外す");
+            preset.islandJoins.RemoveAt(index);
+            EditorUtility.SetDirty(component);
+            return true;
+        }
+
+        /// <summary>mesh のサブメッシュ submesh の三角形 triangle の島の番号。無ければ -1</summary>
+        internal static int ChartOf(Mesh mesh, int submesh, int triangle)
+        {
+            if (mesh == null || submesh < 0 || submesh >= mesh.subMeshCount) return -1;
+            var table = UvChartDetector.GetOrBuild(mesh, submesh);
+            return table == null || triangle < 0 || triangle >= table.chartOfTriangle.Length ? -1 : table.chartOfTriangle[triangle];
+        }
+
+        private static bool ValidSeed(RecolorPresetEdit preset, int seed) => seed >= 0 && seed < preset.seeds.Count;
+
         /// <summary>index 番目の組を外し、枠を分け直す（取り消し 1 回で戻る）。番号が外なら false</summary>
         internal static bool Remove(ClickRecolor component, RecolorPresetEdit preset, int index)
         {
             if (component == null || preset?.joins == null || index < 0 || index >= preset.joins.Count) return false;
-            Undo.RecordObject(component, "Tocolo: 同じ色にするを外す");
+            Undo.RecordObject(component, "Tocolo: 同じ色にそろえる指定を外す");
             preset.joins.RemoveAt(index);
             PresetApply.Regroup(component, preset, preset.mergeDistance);
             EditorUtility.SetDirty(component);

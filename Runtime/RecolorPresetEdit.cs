@@ -99,7 +99,35 @@ namespace Nekoare.ClickRecolor
         /// </summary>
         public List<RecolorPresetJoin> joins = new List<RecolorPresetJoin>();
 
+        /// <summary>
+        /// 「同じ色にする」の島の上書き。1 つ目にクリックした所の UV の島だけを、2 つ目にクリックした所の今の色にする（枠は分け直さない）。
+        /// 色は種の色で覚え、描くたびにいちばん近い種へ付け直す（joins と同じ）
+        /// </summary>
+        public List<RecolorPresetIslandJoin> islandJoins = new List<RecolorPresetIslandJoin>();
+
+        /// <summary>islandJoins の上限（シェーダーへ渡す配列の大きさ）</summary>
+        public const int MaxIslandJoins = 16;
+
         public static RecolorPresetEdit CreateNew() => new RecolorPresetEdit { id = RecolorEdit.NewId() };
+    }
+
+    /// <summary>
+    /// 島の上書き 1 つ。renderer のサブメッシュ submesh の三角形 triangle（サブメッシュの中の番号）を含む UV の島を上書きする。
+    /// 色はどれも Oklab の種の色: 1 つ目の島の基準と端、2 つ目の島の基準と端（端は has* が true のときだけ）
+    /// </summary>
+    [Serializable]
+    public struct RecolorPresetIslandJoin
+    {
+        public Renderer renderer;
+        public int submesh;
+        public int triangle;
+        public Vector3 fromAnchor;
+        public bool hasFromEnd;
+        public Vector3 fromEnd;
+        public Vector3 toAnchor;
+        public bool hasToEnd;
+        public Vector3 toEnd;
+        public float chromaFloor;
     }
 
     /// <summary>プリセットの編集の「同じ色にする」組。from の種を、to の種と同じ枠に入れる（どちらも Oklab）</summary>

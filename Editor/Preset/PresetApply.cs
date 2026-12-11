@@ -23,6 +23,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
         /// 無ければ、replaceId のプリセットの編集（色バーで適用先を変える前に当てた物）を新しい適用先に差し替え、それも無ければ足す。
         /// 差し替えずに足すと、前の適用先の編集が残り、重なった所に色が 2 回かかるため。
         /// ただし新しい適用先が replaceId の適用先と 1 つも重ならなければ（親子も見る）差し替えずに足す。
+        /// ほかのプリセットの編集にも当てたメッシュがあれば、そちらではそのメッシュを外す（全部外れた編集は消す）。
         /// rotate なら、同じプリセット（setId と色が同じ）を続けて当てたとき色の当てはめを 1 つずつずらす（［色を入れ替える］）。
         /// rotate でなければずらさずに当てる（窓でプリセットを選んだとき。選び直すと最初の当てはめ方に戻る）。
         /// keepRotation があれば rotate に関係なくそのずれを保つ（メッシュを外す・戻すときの当て直し）。boundaryBlur は境目をぼかす幅。取り消し 1 回で戻る。
@@ -86,6 +87,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             preset.sourceColors = colors.ToList();
             preset.mergeDistance = mergeDistance;
             preset.boundaryBlur = ClampBoundaryBlur(boundaryBlur);
+            YieldOverlaps(component, preset);
             EditorUtility.SetDirty(component);
             return preset;
         }
@@ -115,6 +117,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
 
         /// <summary>
         /// 適用先の色を読む。除外リストの物と、existing で手で外したメッシュ（新しい適用先にある物だけ）は読まない。
+        /// 新しく適用先に入ったメッシュのうち、今 Scene で見えていない物は外したメッシュにする（読める物が残らないときは外さない）。
         /// メインテクスチャを持つ物が無い・読めなければ false
         /// </summary>
         private static bool TryReadRange(ClickRecolor component, List<GameObject> range, RecolorPresetEdit existing,
@@ -123,14 +126,38 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             var all = PresetCarriers.RangeRenderers(new RecolorPresetEdit { targets = range });
             // 書き換える編集で手で外したメッシュは、新しい適用先にあれば外したままにする
             var offList = existing?.offRenderers == null ? new List<Renderer>() : all.Where(existing.offRenderers.Contains).ToList();
+            var renderers = Readable(component, range, all, offList);
+            // 見え方は入ったときだけ見る。当て直すたびに見ると、表示を切り替えただけで配色の当たり方が変わり、手で入れたチェックも外れる
+            var before = existing == null ? new HashSet<Renderer>()
+                : new HashSet<Renderer>(PresetCarriers.RangeRenderers(new RecolorPresetEdit { targets = existing.targets }));
+            var visible = PresetVisibility.CurrentFilter();
+            var unseen = renderers.Where(r => !before.Contains(r) && !visible(r)).ToList();
+            if (unseen.Count > 0)
+            {
+                var withoutUnseen = offList.Concat(unseen).ToList();
+                var remaining = Readable(component, range, all, withoutUnseen);
+                // 全部非表示の衣装を入れたときなどに何も当たらないと、壊れたように見える
+                if (MainTextures(remaining).Count > 0)
+                {
+                    offList = withoutUnseen;
+                    renderers = remaining;
+                }
+            }
             off = offList;
             excluded = all.Where(r => component.IsExcluded(r) || offList.Contains(r)).ToList();
-            var renderers = PresetCarriers.RangeRenderers(new RecolorPresetEdit { targets = range, excludedRenderers = excluded });
             var textures = MainTextures(renderers);
             pixels = null;
             readTextures = null;
             return textures.Count > 0 && TryReadPixels(renderers, textures, out pixels, out readTextures);
         }
+
+        /// <summary>range の Renderer から、除外リストの物と off を除いた物（色を読む物）</summary>
+        private static List<Renderer> Readable(ClickRecolor component, List<GameObject> range, List<Renderer> all, List<Renderer> off) =>
+            PresetCarriers.RangeRenderers(new RecolorPresetEdit
+            {
+                targets = range,
+                excludedRenderers = all.Where(r => component.IsExcluded(r) || off.Contains(r)).ToList(),
+            });
 
         /// <summary>
         /// 色バーの［適用先］の一覧で物を外したあと、presetId のプリセットの編集を外したあとの range に合わせる。
@@ -172,7 +199,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             if (on) next.Remove(renderer);
             else next.Add(renderer);
 
-            if (!on) return TurnOff(component, preset, renderer, next);
+            if (!on) return TurnOff(component, preset, renderer);
             Undo.RecordObject(component, "Tocolo: メッシュを戻す");
             preset.offRenderers = next;
             var applied = Apply(component, preset.targets, preset.sourceColors, preset.sourceSetId, preset.mergeDistance, preset.boundaryBlur,
@@ -184,21 +211,52 @@ namespace Nekoare.ClickRecolor.Editor.Preset
 
         // 読み直して種を作り直すと、外したメッシュの色が抜けた分だけほかの色のまとまり方と枠の色まで変わり、
         // 残したメッシュの見た目が動いてしまう。外すだけなら今の種で足りる（外した所の色の種は使われないだけ）
-        private static bool TurnOff(ClickRecolor component, RecolorPresetEdit preset, Renderer renderer, List<Renderer> off)
+        private static bool TurnOff(ClickRecolor component, RecolorPresetEdit preset, Renderer renderer)
         {
-            var excluded = preset.excludedRenderers == null ? new List<Renderer>() : new List<Renderer>(preset.excludedRenderers);
-            if (!excluded.Contains(renderer)) excluded.Add(renderer);
-            var remaining = PresetCarriers.RangeRenderers(new RecolorPresetEdit { targets = preset.targets, excludedRenderers = excluded });
-            var remainingTextures = MainTextures(remaining);
-            if (remainingTextures.Count == 0) return false;
-
+            if (TexturesWithout(preset, new[] { renderer }, out _).Count == 0) return false;
             Undo.RecordObject(component, "Tocolo: メッシュを外す");
+            MarkOff(preset, new[] { renderer });
+            EditorUtility.SetDirty(component);
+            return true;
+        }
+
+        /// <summary>preset から renderers も外したときに色を掛けるテクスチャ。excluded は外したあとの除く物の一覧</summary>
+        private static List<Texture2D> TexturesWithout(RecolorPresetEdit preset, IEnumerable<Renderer> renderers, out List<Renderer> excluded)
+        {
+            excluded = preset.excludedRenderers == null ? new List<Renderer>() : new List<Renderer>(preset.excludedRenderers);
+            foreach (var renderer in renderers)
+                if (!excluded.Contains(renderer)) excluded.Add(renderer);
+            return MainTextures(PresetCarriers.RangeRenderers(new RecolorPresetEdit { targets = preset.targets, excludedRenderers = excluded }));
+        }
+
+        /// <summary>preset の renderers をパネルの［適用先］で外した状態にする（種と枠はそのまま。Undo の記録は呼ぶ側）</summary>
+        private static void MarkOff(RecolorPresetEdit preset, IReadOnlyCollection<Renderer> renderers)
+        {
+            var remainingTextures = TexturesWithout(preset, renderers, out var excluded);
+            var off = preset.offRenderers == null ? new List<Renderer>() : new List<Renderer>(preset.offRenderers);
+            foreach (var renderer in renderers)
+                if (!off.Contains(renderer)) off.Add(renderer);
             preset.offRenderers = off;
             preset.excludedRenderers = excluded;
             // 外したメッシュにしか無いテクスチャも運ぶと、色を掛ける所の無いテクスチャを作り直すだけになる
             preset.textures = preset.textures == null ? remainingTextures : preset.textures.Where(remainingTextures.Contains).ToList();
-            EditorUtility.SetDirty(component);
-            return true;
+        }
+
+        // 両方の配色に残すと、後の配色の変え方（元の絵の色から作った物）が前の配色の結果に掛かって、どちらの配色の色にもならない。
+        // 描くときに後の配色の範囲を前から引く作りにしないのは、何が起きたかがメッシュの一覧に出ず、ON に戻して直すこともできないため
+        private static void YieldOverlaps(ClickRecolor component, RecolorPresetEdit winner)
+        {
+            var taken = new HashSet<Renderer>(PresetCarriers.RangeRenderers(winner));
+            if (taken.Count == 0 || component.presetEdits == null) return;
+            for (int i = component.presetEdits.Count - 1; i >= 0; i--)
+            {
+                var other = component.presetEdits[i];
+                if (other == null || other == winner) continue;
+                var lost = PresetCarriers.RangeRenderers(other).Where(taken.Contains).ToList();
+                if (lost.Count == 0) continue;
+                if (TexturesWithout(other, lost, out _).Count == 0) component.presetEdits.RemoveAt(i);
+                else MarkOff(other, lost);
+            }
         }
 
         /// <summary>当てたあとに「色の境目をぼかす」の値を変える（枠と色はそのまま）。編集が無ければ false</summary>

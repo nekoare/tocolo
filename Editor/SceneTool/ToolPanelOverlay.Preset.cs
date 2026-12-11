@@ -122,10 +122,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             }
             if (picking)
             {
-                string hintKey = ToolSession.PresetJoinFromSeed < 0 ? "Scene:Preset:JoinPickFrom" : "Scene:Preset:JoinPickTo";
+                string hintKey = ToolSession.PresetJoinFrom == null ? "Scene:Preset:JoinPickFrom" : "Scene:Preset:JoinPickTo";
                 EditorGUILayout.LabelField(Locales.Tr(hintKey), EditorStyles.wordWrappedMiniLabel);
             }
 
+            DrawIslandJoins(component, preset);
             if (preset.joins == null || preset.joins.Count == 0) return;
             var resolved = PresetJoins.Resolve(preset);
             int remove = -1;
@@ -151,11 +152,45 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             }
         }
 
-        private static void DrawJoinSwatch(Vector3 oklab)
+        /// <summary>
+        /// 島の上書きの一覧。1 つ目の島の元の色 → 変更先の色の見本と［×］。マウスを乗せると 1 つ目のメッシュの名前を出す。
+        /// 効いていない上書きも消さずに「効いていない」と出す（適用先を戻せばまた効くので）
+        /// </summary>
+        private static void DrawIslandJoins(ClickRecolor component, RecolorPresetEdit preset)
+        {
+            if (preset.islandJoins == null || preset.islandJoins.Count == 0) return;
+            int remove = -1;
+            for (int i = 0; i < preset.islandJoins.Count; i++)
+            {
+                var join = preset.islandJoins[i];
+                bool works = PresetJoins.IslandTargetColor(preset, join, out var target);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    DrawJoinSwatch(join.fromAnchor);
+                    GUILayout.Label(new GUIContent("→", join.renderer != null ? join.renderer.name : ""), GUILayout.ExpandWidth(false));
+                    if (works) DrawJoinSwatch(target);
+                    else DrawJoinSwatch(join.toAnchor);
+                    GUILayout.Label(works ? new GUIContent("") : new GUIContent(Locales.Tr("Scene:Preset:JoinInactive"), Locales.Tr("Scene:Preset:IslandJoinInactiveTooltip")),
+                        EditorStyles.miniLabel);
+                    GUILayout.FlexibleSpace();
+                    if (GUILayout.Button(new GUIContent("×", Locales.Tr("Scene:Preset:JoinRemoveTooltip")), EditorStyles.miniButton, GUILayout.Width(22f)))
+                        remove = i;
+                }
+            }
+            if (remove >= 0)
+            {
+                FinishDrag();
+                if (PresetJoins.RemoveIsland(component, preset, remove)) SceneView.RepaintAll();
+            }
+        }
+
+        private static void DrawJoinSwatch(Vector3 oklab) => DrawJoinSwatch(OklabConverter.OklchToSRGBGamutMapped(OklabConverter.OklabToOklch(oklab)));
+
+        private static void DrawJoinSwatch(Color srgb)
         {
             var rect = GUILayoutUtility.GetRect(JoinSwatchSize, JoinSwatchSize, GUILayout.Width(JoinSwatchSize), GUILayout.Height(JoinSwatchSize));
             rect.y += 2f;
-            EditorGUI.DrawRect(rect, OklabConverter.OklchToSRGBGamutMapped(OklabConverter.OklabToOklch(oklab)));
+            EditorGUI.DrawRect(rect, srgb);
         }
 
         /// <summary>スライダーと、右のリセットのボタン（初期値のときは押せない）。押されたら初期値を返す</summary>

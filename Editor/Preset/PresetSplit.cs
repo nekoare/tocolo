@@ -53,14 +53,56 @@ namespace Nekoare.ClickRecolor.Editor.Preset
         /// 掛ける数は target·conj(seed) / (|seed|² + ChromaFloor²): 色相を回して彩度を比で変える。
         /// ChromaFloor を足すのは、ほぼ無彩色の種で比が大きくなりすぎないようにするため（そのぶん bias で target の色味を足す）
         /// </summary>
-        internal static (Vector4 map, Vector4 bias) SlotMap(Vector3 seed, Vector3 target, float referenceLightness)
+        internal static (Vector4 map, Vector4 bias) SlotMap(Vector3 seed, Vector3 target, float referenceLightness) =>
+            SlotMap(seed, target, referenceLightness, ChromaFloor);
+
+        /// <summary>
+        /// SlotMap の、色味の床 chromaFloor を指定する形。床を大きくするほど掛ける数が小さく足す量が大きくなり、
+        /// 種と色味の違う所も target の色味に寄る（seed がちょうど target になるのは床によらない）
+        /// </summary>
+        internal static (Vector4 map, Vector4 bias) SlotMap(Vector3 seed, Vector3 target, float referenceLightness, float chromaFloor)
         {
             var s = Embed(seed, referenceLightness);
             var t = Embed(target, referenceLightness);
-            float denominator = s.y * s.y + s.z * s.z + ChromaFloor * ChromaFloor;
+            float floorSquared = Mathf.Max(chromaFloor, ChromaFloor) * Mathf.Max(chromaFloor, ChromaFloor);
+            float denominator = s.y * s.y + s.z * s.z + floorSquared;
             var map = new Vector4(t.x - s.x, (t.y * s.y + t.z * s.z) / denominator, (t.z * s.y - t.y * s.z) / denominator, 0f);
-            float floor = ChromaFloor * ChromaFloor / denominator;
+            float floor = floorSquared / denominator;
             return (map, new Vector4(t.y * floor, t.z * floor, 0f, 0f));
+        }
+
+        /// <summary>
+        /// 枠の変え方の色味の床（SlotMap の chromaFloor）。種が 1 つの枠は ChromaFloor。
+        /// 種が 2 つ以上の枠（近い色をまとめた枠）は、枠のいちばん前の種からの陰影の座標の色味の離れ方の最大の MergedChromaSpread 倍。
+        /// 色味は比で変えるので、床が小さいままだと、色の薄い種（白・灰色）は掛けても色味が付かず元の色のまま残る
+        /// </summary>
+        internal static float SlotChromaFloor(IReadOnlyList<Vector3> seeds, IReadOnlyList<int> seedSlots, int slot, float referenceLightness)
+        {
+            int count = Mathf.Min(seeds.Count, seedSlots.Count, RecolorPresetEdit.MaxSeeds);
+            var members = Enumerable.Range(0, count).Where(i => seedSlots[i] == slot).Select(i => seeds[i]).ToList();
+            return members.Count == 0 ? ChromaFloor : ChromaFloorFor(members[0], members.Skip(1), referenceLightness);
+        }
+
+        /// <summary>
+        /// 近い色をまとめた枠の色味の床を、種どうしの色味の離れ方の何倍にするか。3 倍で、いちばん前の種と離れ方いっぱいに色味の違う種も
+        /// 枠の色の色味の 9 割まで寄る（離れ方を d、床を 3d とすると、足す量が 9d² / (d² + 9d²)）
+        /// </summary>
+        internal const float MergedChromaSpread = 3f;
+
+        /// <summary>
+        /// 種 first を基準に、ほかの種 others と一緒に 1 つの変え方で変えるときの色味の床。others が first から陰影の座標の色味でいちばん離れた距離の
+        /// MergedChromaSpread 倍（ChromaFloor より小さければ ChromaFloor）。色味は比で変えるので、床が小さいと first と色相の違う所は、その違いごと回って別の色相になる
+        /// </summary>
+        internal static float ChromaFloorFor(Vector3 first, IEnumerable<Vector3> others, float referenceLightness)
+        {
+            var a = Embed(first, referenceLightness);
+            float spread = 0f;
+            foreach (var other in others)
+            {
+                var b = Embed(other, referenceLightness);
+                spread = Mathf.Max(spread, new Vector2(a.y - b.y, a.z - b.z).magnitude);
+            }
+            return Mathf.Max(ChromaFloor, MergedChromaSpread * spread);
         }
 
         /// <summary>画素の明るさ L の中央値を 0.2〜0.95 に収めた値。画素が無ければ DefaultReferenceLightness</summary>

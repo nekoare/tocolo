@@ -987,26 +987,20 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             var ray = HandleUtility.GUIPointToWorldRay(mousePosition);
             CollectVisibleRenderers(mousePosition, root, _visibleRenderers);
             if (!TryPickVisible(_visibleRenderers, ray, out var hit) || !TryGetSourceTexture(hit, out var texture)) return;
-            int seed = Preset.PresetJoins.SeedAt(preset, hit.renderer, hit.subMeshIndex, hit.triangleIndex, hit.uv, texture);
-            if (seed < 0)
+            if (!Preset.PresetJoins.TryGetIsland(preset, hit.renderer, hit.subMeshIndex, hit.triangleIndex, hit.uv, texture, out var island))
             {
                 sceneView.ShowNotification(new GUIContent(Locales.Tr("Scene:Preset:JoinOutside")));
                 return;
             }
-            if (ToolSession.PresetJoinFromSeed < 0)
+            if (ToolSession.PresetJoinFrom == null)
             {
-                ToolSession.PresetJoinFromSeed = seed;
+                ToolSession.PresetJoinFrom = island;
                 return;
             }
-            int from = ToolSession.PresetJoinFromSeed;
-            if (from == seed || preset.seedSlots != null && from < preset.seedSlots.Count && seed < preset.seedSlots.Count
-                && preset.seedSlots[from] == preset.seedSlots[seed])
-            {
-                sceneView.ShowNotification(new GUIContent(Locales.Tr("Scene:Preset:JoinSame")));
-                ToolSession.PresetJoinActive = false;
-                return;
-            }
-            Preset.PresetJoins.Add(component, preset, from, seed);
+            // 同じ枠かどうかでは断らない: 同じ枠でも、島ごとの基準の種が違えば見えている色は違う
+            var result = Preset.PresetJoins.AddIsland(component, preset, ToolSession.PresetJoinFrom.Value, island);
+            if (result == Preset.PresetJoins.IslandJoinResult.SameIsland) sceneView.ShowNotification(new GUIContent(Locales.Tr("Scene:Preset:JoinSame")));
+            else if (result == Preset.PresetJoins.IslandJoinResult.Full) sceneView.ShowNotification(new GUIContent(Locales.Tr("Scene:Preset:JoinFull")));
             ToolSession.PresetJoinActive = false;
         }
 

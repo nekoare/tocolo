@@ -1229,19 +1229,19 @@ msgid "Scene:Preset:BlurTooltip"
 msgstr "1つのパーツの中で2色に分かれる所を、どのくらいなめらかにつなぐか（テクスチャの幅に対する割合）。0でぼかしません。次に当てるときもこの値を使います"
 
 msgid "Scene:Preset:Join"
-msgstr "同じ色にする"
+msgstr "同じ色にそろえる"
 
 msgid "Scene:Preset:JoinCancel"
 msgstr "やめる"
 
 msgid "Scene:Preset:JoinTooltip"
-msgstr "Sceneで2か所をクリックして、1つ目の所を2つ目の所と同じ色にします（同じ色の別のパーツなのに違う色になったとき）"
+msgstr "Sceneで2か所をクリックして、1つ目の所を含むひとまとまり（UVの島）だけを、2つ目の所の色にそろえます。ほかの所の色は変わりません（同じ色のはずの所が違う色になったとき）"
 
 msgid "Scene:Preset:JoinPickFrom"
-msgstr "色を移す所をクリックしてください（Escでやめます）"
+msgstr "色を変える所をクリックしてください（Escでやめます）"
 
 msgid "Scene:Preset:JoinPickTo"
-msgstr "合わせる先をクリックしてください（Escでやめます）"
+msgstr "そろえたい色の所をクリックしてください（Escでやめます）"
 
 msgid "Scene:Preset:JoinInactive"
 msgstr "効いていない"
@@ -1253,7 +1253,13 @@ msgid "Scene:Preset:JoinOutside"
 msgstr "この配色の適用先の外です"
 
 msgid "Scene:Preset:JoinSame"
-msgstr "もう同じ色です"
+msgstr "1つ目と同じ所です"
+
+msgid "Scene:Preset:JoinFull"
+msgstr "「同じ色にそろえる」は、1つの配色につき16個までです"
+
+msgid "Scene:Preset:IslandJoinInactiveTooltip"
+msgstr "この島はまだ「同じ色にそろえる」が効いていません（適用先から外れたか、配色を当て直して色が見つかりません）"
 
 msgid "Scene:Panel:Hints"
 msgstr "操作"

@@ -34,6 +34,8 @@ namespace Nekoare.ClickRecolor.Editor.Copy
         public List<string> targetPaths = new List<string>();
         public List<string> excludedPaths = new List<string>();
         public List<string> offPaths = new List<string>();
+        /// <summary>islandJoins と同じ並びで、1 つ目の島の Renderer のパス（Renderer が無い上書きは空文字）</summary>
+        public List<string> islandPaths = new List<string>();
     }
 
     /// <summary>
@@ -214,6 +216,14 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             if (preset.seedAreas == null) preset.seedAreas = new List<float>();
             if (preset.sourceColors == null) preset.sourceColors = new List<Color>();
             if (preset.joins == null) preset.joins = new List<RecolorPresetJoin>();
+            if (preset.islandJoins == null) preset.islandJoins = new List<RecolorPresetIslandJoin>();
+            // 島の上書きの Renderer も instanceID で書かれているので捨てる（読み込み側が islandPaths で付け直す）
+            for (int i = 0; i < preset.islandJoins.Count; i++)
+            {
+                var join = preset.islandJoins[i];
+                join.renderer = null;
+                preset.islandJoins[i] = join;
+            }
             return preset;
         }
 

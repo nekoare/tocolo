@@ -150,6 +150,10 @@ namespace Nekoare.ClickRecolor.Editor.Copy
             {
                 foreach (var r in preset.offRenderers) if (r != null) entry.offPaths.Add(CopyAnchor.PathOf(root, r.transform));
             }
+            if (preset.islandJoins != null)
+            {
+                foreach (var join in preset.islandJoins) entry.islandPaths.Add(join.renderer != null ? CopyAnchor.PathOf(root, join.renderer.transform) : "");
+            }
             return entry;
         }
 

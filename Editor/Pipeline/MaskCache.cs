@@ -233,6 +233,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             {
                 ReleaseOne(part.mask, keep, released);
                 ReleaseOne(part.labels, keep, released);
+                ReleaseOne(part.islands, keep, released);
             }
         }
 
@@ -247,7 +248,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             if (entry.mask == rt) return true;
             foreach (var part in entry.parts)
             {
-                if (part.mask == rt || part.labels == rt) return true;
+                if (part.mask == rt || part.labels == rt || part.islands == rt) return true;
             }
             return false;
         }

@@ -1235,13 +1235,13 @@ msgid "Scene:Preset:JoinCancel"
 msgstr "Cancel"
 
 msgid "Scene:Preset:JoinTooltip"
-msgstr "Click two places in the Scene to give the first place the same color as the second (for parts that should match but got different colors)"
+msgstr "Click two places in the Scene to give only the UV island containing the first place the same color as the second. Other places keep their colors (for areas that should match but got different colors)"
 
 msgid "Scene:Preset:JoinPickFrom"
 msgstr "Click the place to recolor (Esc to cancel)"
 
 msgid "Scene:Preset:JoinPickTo"
-msgstr "Click the place to match (Esc to cancel)"
+msgstr "Click the place whose color to use (Esc to cancel)"
 
 msgid "Scene:Preset:JoinInactive"
 msgstr "Not in effect"
@@ -1253,7 +1253,13 @@ msgid "Scene:Preset:JoinOutside"
 msgstr "Outside this preset's targets"
 
 msgid "Scene:Preset:JoinSame"
-msgstr "Already the same color"
+msgstr "That is the same place as the first one"
+
+msgid "Scene:Preset:JoinFull"
+msgstr "Up to 16 Make Same Color entries per color set"
+
+msgid "Scene:Preset:IslandJoinInactiveTooltip"
+msgstr "This island is not affected right now (it was removed from the targets, or its color was not found after reapplying)"
 
 msgid "Scene:Panel:Hints"
 msgstr "Controls"
