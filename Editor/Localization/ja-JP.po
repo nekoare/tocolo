@@ -1429,6 +1429,30 @@ msgstr "同じ色がもうあります。色の枠にドラッグすると置き
 msgid "ColorSet:Maker:PickFull"
 msgstr "色は{0}色までです。色の枠にドラッグすると置き換えられます"
 
+msgid "ColorSet:Maker:Image"
+msgstr "画像から"
+
+msgid "ColorSet:Maker:ImageAuto"
+msgstr "自動で拾う"
+
+msgid "ColorSet:Maker:ImageAutoTooltip"
+msgstr "画像の多い色から順に、固定していない枠の色を入れ替えます。線の黒と余白の白は拾いません"
+
+msgid "ColorSet:Maker:ImageAllLocked"
+msgstr "全部の枠を固定しています"
+
+msgid "ColorSet:Maker:ImageHint"
+msgstr "画像を押すと、その色を末尾に足します。色の枠へドラッグすると置き換えます"
+
+msgid "ColorSet:Maker:ImageEmpty"
+msgstr "Projectのテクスチャをここに入れてください"
+
+msgid "ColorSet:Maker:ImageNone"
+msgstr "色が見つかりませんでした"
+
+msgid "ColorSet:Maker:ImageFew"
+msgstr "{0}色だけ見つかりました"
+
 msgid "ColorSet:Picker:Delete"
 msgstr "この配色を消す"
 

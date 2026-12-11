@@ -27,6 +27,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>ドラッグを始めるまでに動かす距離。押しただけで少し動いたのをドラッグにしない</summary>
         private const float DragThreshold = 4f;
         private const string DragKey = "Tocolo.PresetMakerColor";
+        private const float MinHeight = 540f;
+        private const float ImageMaxHeight = 200f;
+        /// <summary>画像を入れたときに増やす窓の高さ（プレビューと案内の分）</summary>
+        private const float ImagePreviewHeight = 220f;
+        private const int ImagePickId = 20000;
 
         // 再コンパイルで消えないように保存する（作りかけの色が消えると困る）
         [SerializeField] private List<Color> _colors = new List<Color>();
@@ -40,6 +45,15 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         // 最近使った色・お気に入りを押した所。離したときに同じ所なら足し、動かしたら色のドラッグを始める
         private int _pickDownId = -1;
         private Vector2 _pickDownPosition;
+
+        [SerializeField] private Texture2D _image;
+        // 読んだ画素は、テクスチャが変わったときだけ読み直す（毎回 GPU から読み戻すと重い）
+        [System.NonSerialized] private Color[] _imagePixels;
+        [System.NonSerialized] private int _imageWidth;
+        [System.NonSerialized] private int _imageHeight;
+        [System.NonSerialized] private Texture2D _imageRead;
+        // スポイトで押した所の色（離したときに足す・ドラッグで運ぶ）
+        private Color _imageDownColor;
 
         /// <summary>
         /// 新しく作る。今選んでいるプリセットの色から 4 色で始め、今の編集の色が取れればそれを先頭に固定して入れる
@@ -77,7 +91,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             window._colors = colors;
             window._locked = locked;
             window.titleContent = new GUIContent(Locales.Tr("ColorSet:Maker:Title"));
-            window.minSize = new Vector2(PerRow * (SwatchWidth + Gap) + 24f, 460f);
+            window.minSize = new Vector2(PerRow * (SwatchWidth + Gap) + 24f, MinHeight);
             window.ShowUtility();
         }
 
@@ -105,13 +119,16 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             EditorGUILayout.Space(6f);
             var append = DrawPickRows(colors);
             EditorGUILayout.Space(6f);
+            var image = DrawImageSection(colors, locked, out bool autoPick);
+            append = append ?? image.picked;
+            EditorGUILayout.Space(6f);
             bool suggest = DrawSuggestButton();
             var picked = DrawSuggestions();
             GUILayout.FlexibleSpace();
             var save = DrawSaveButtons();
             EditorGUILayout.Space(6f);
 
-            bool changed = !colors.SequenceEqual(_colors) || !locked.SequenceEqual(_locked) || add || remove || picked != null || append.HasValue || dropIndex >= 0;
+            bool changed = !colors.SequenceEqual(_colors) || !locked.SequenceEqual(_locked) || add || remove || picked != null || append.HasValue || dropIndex >= 0 || autoPick;
             _colors = colors;
             _locked = locked;
             if (add) AddColor();
@@ -123,11 +140,118 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             if (picked != null) Take(picked);
             if (append.HasValue) PresetMakerColors.Append(_colors, _locked, append.Value);
             if (dropIndex >= 0) PresetMakerColors.Replace(_colors, dropIndex, dropColor);
+            if (autoPick) RunAutoPick();
+            bool imageChanged = image.texture != _image;
+            if (imageChanged)
+            {
+                _image = image.texture;
+                FitHeight();
+            }
             if (changed) ClearSuggestions();
             if (Event.current.rawType == EventType.MouseUp) _pickDownId = -1;
             if (suggest) RunSuggest();
             if (save.HasValue) Save(save.Value);
-            if (changed || suggest || save.HasValue) Repaint();
+            if (changed || suggest || save.HasValue || imageChanged) Repaint();
+        }
+
+        /// <summary>
+        /// 「画像から」の欄。テクスチャ・押された所は返すだけにし、描き終えてから反映する（OnGUI の説明のとおり）。
+        /// プレビューは今の _image で描く
+        /// </summary>
+        private (Texture2D texture, Color? picked) DrawImageSection(IReadOnlyList<Color> colors, IReadOnlyList<bool> locked, out bool autoPick)
+        {
+            autoPick = false;
+            Color? picked = null;
+            GUILayout.Label(Locales.Tr("ColorSet:Maker:Image"), EditorStyles.miniLabel);
+
+            var texture = (Texture2D)EditorGUILayout.ObjectField(_image, typeof(Texture2D), false);
+            EnsureImagePixels();
+            bool anyUnlocked = locked.Any(l => !l);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(8f);
+                using (new EditorGUI.DisabledScope(_imagePixels == null || !anyUnlocked))
+                {
+                    var tip = anyUnlocked ? Locales.Tr("ColorSet:Maker:ImageAutoTooltip") : Locales.Tr("ColorSet:Maker:ImageAllLocked");
+                    autoPick = GUILayout.Button(new GUIContent(Locales.Tr("ColorSet:Maker:ImageAuto"), tip), GUILayout.Width(160f));
+                }
+                GUILayout.FlexibleSpace();
+            }
+            if (_imagePixels == null)
+            {
+                GUILayout.Label(Locales.Tr("ColorSet:Maker:ImageEmpty"), EditorStyles.centeredGreyMiniLabel);
+                return (texture, null);
+            }
+            GUILayout.Label(Locales.Tr("ColorSet:Maker:ImageHint"), EditorStyles.miniLabel);
+            DrawImagePreview(colors, ref picked);
+            return (texture, picked);
+        }
+
+        private void EnsureImagePixels()
+        {
+            if (_imageRead == _image && (_image == null || _imagePixels != null)) return;
+            _imageRead = _image;
+            _imagePixels = _image == null ? null : PresetMakerImage.Read(_image, PresetMakerImage.ReadMaxSize, out _imageWidth, out _imageHeight);
+        }
+
+        /// <summary>プレビューを押して離すと末尾に足し、動かすと色のドラッグを始める（最近使った色の行と同じ操作）</summary>
+        private void DrawImagePreview(IReadOnlyList<Color> colors, ref Color? picked)
+        {
+            float available = position.width - 16f;
+            float aspect = _image.height / (float)Mathf.Max(1, _image.width);
+            float height = Mathf.Min(ImageMaxHeight, available * aspect);
+            float width = height / Mathf.Max(0.0001f, aspect);
+            var area = GUILayoutUtility.GetRect(position.width, height);
+            var rect = new Rect(area.x + 8f, area.y, width, height);
+            var e = Event.current;
+            if (e.type == EventType.Repaint) GUI.DrawTexture(rect, _image, ScaleMode.StretchToFill);
+            EditorGUIUtility.AddCursorRect(rect, MouseCursor.Arrow);
+
+            Color ColorUnder(Vector2 mouse) => PresetMakerImage.ColorAt(_imagePixels, _imageWidth, _imageHeight,
+                new Vector2((mouse.x - rect.x) / rect.width, 1f - (mouse.y - rect.y) / rect.height));
+
+            if (e.type == EventType.MouseDown && e.button == 0 && rect.Contains(e.mousePosition))
+            {
+                _pickDownId = ImagePickId;
+                _pickDownPosition = e.mousePosition;
+                _imageDownColor = ColorUnder(e.mousePosition);
+                e.Use();
+            }
+            else if (e.type == EventType.MouseDrag && _pickDownId == ImagePickId && (e.mousePosition - _pickDownPosition).magnitude > DragThreshold)
+            {
+                _pickDownId = -1;
+                StartColorDrag(_imageDownColor);
+                e.Use();
+            }
+            else if (e.type == EventType.MouseUp && _pickDownId == ImagePickId && rect.Contains(e.mousePosition))
+            {
+                _pickDownId = -1;
+                PickOrNotify(colors, _imageDownColor, ref picked);
+                e.Use();
+            }
+        }
+
+        /// <summary>固定していない枠を、画像の多い色で左から入れ替える。足りなければ知らせる</summary>
+        private void RunAutoPick()
+        {
+            EnsureImagePixels();
+            if (_imagePixels == null) return;
+            int unlocked = _locked.Count(l => !l);
+            var avoid = _colors.Where((_, i) => _locked[i]).ToList();
+            var picks = PresetMakerImage.AutoColors(_imagePixels, unlocked, avoid);
+            PresetMakerImage.FillUnlocked(_colors, _locked, picks);
+            if (picks.Count == 0) ShowNotification(new GUIContent(Locales.Tr("ColorSet:Maker:ImageNone")));
+            else if (picks.Count < unlocked) ShowNotification(new GUIContent(Locales.Tr("ColorSet:Maker:ImageFew", picks.Count)));
+        }
+
+        /// <summary>
+        /// 画像を入れたときは、プレビューの分だけ窓を高くする。高くしないと保存のボタンが窓の外へ押し出される
+        /// </summary>
+        private void FitHeight()
+        {
+            float minHeight = MinHeight + (_image != null ? ImagePreviewHeight : 0f);
+            minSize = new Vector2(minSize.x, minHeight);
+            if (position.height < minHeight) position = new Rect(position.x, position.y, position.width, minHeight);
         }
 
         /// <summary>保存データの食い違い（鍵の数が色の数と違う）を直す。足りない分は固定しない</summary>
@@ -239,22 +363,33 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 else if (e.type == EventType.MouseDrag && _pickDownId == id && (e.mousePosition - _pickDownPosition).magnitude > DragThreshold)
                 {
                     _pickDownId = -1;
-                    DragAndDrop.PrepareStartDrag();
-                    DragAndDrop.objectReferences = new Object[0];
-                    DragAndDrop.SetGenericData(DragKey, new Color(color.r, color.g, color.b, 1f));
-                    DragAndDrop.StartDrag("#" + AvatarColors.Hex(color));
+                    StartColorDrag(color);
                     e.Use();
                 }
                 else if (e.type == EventType.MouseUp && _pickDownId == id && rect.Contains(e.mousePosition))
                 {
                     _pickDownId = -1;
-                    if (PresetMakerColors.CanAppend(colors, color)) clicked = color;
-                    else ShowNotification(new GUIContent(colors.Count >= UserColorSets.MaxColors
-                        ? Locales.Tr("ColorSet:Maker:PickFull", UserColorSets.MaxColors)
-                        : Locales.Tr("ColorSet:Maker:PickSame")));
+                    PickOrNotify(colors, color, ref clicked);
                     e.Use();
                 }
             }
+        }
+
+        private static void StartColorDrag(Color color)
+        {
+            DragAndDrop.PrepareStartDrag();
+            DragAndDrop.objectReferences = new Object[0];
+            DragAndDrop.SetGenericData(DragKey, new Color(color.r, color.g, color.b, 1f));
+            DragAndDrop.StartDrag("#" + AvatarColors.Hex(color));
+        }
+
+        /// <summary>足せる色なら clicked にする（足すのは描き終えてから）。足せなければ理由を出す</summary>
+        private void PickOrNotify(IReadOnlyList<Color> colors, Color color, ref Color? clicked)
+        {
+            if (PresetMakerColors.CanAppend(colors, color)) clicked = color;
+            else ShowNotification(new GUIContent(colors.Count >= UserColorSets.MaxColors
+                ? Locales.Tr("ColorSet:Maker:PickFull", UserColorSets.MaxColors)
+                : Locales.Tr("ColorSet:Maker:PickSame")));
         }
 
         /// <summary>

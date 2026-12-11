@@ -1429,6 +1429,30 @@ msgstr "This color is already in the set. Drag it onto a color slot to replace t
 msgid "ColorSet:Maker:PickFull"
 msgstr "A set can have up to {0} colors. Drag it onto a color slot to replace that color"
 
+msgid "ColorSet:Maker:Image"
+msgstr "From an image"
+
+msgid "ColorSet:Maker:ImageAuto"
+msgstr "Pick automatically"
+
+msgid "ColorSet:Maker:ImageAutoTooltip"
+msgstr "Replaces the unlocked colors with the image's most common colors, widest first. Black line art and white margins are skipped"
+
+msgid "ColorSet:Maker:ImageAllLocked"
+msgstr "All colors are locked"
+
+msgid "ColorSet:Maker:ImageHint"
+msgstr "Click the image to add that color at the end. Drag onto a color slot to replace it"
+
+msgid "ColorSet:Maker:ImageEmpty"
+msgstr "Drop a texture from the Project here"
+
+msgid "ColorSet:Maker:ImageNone"
+msgstr "No colors were found"
+
+msgid "ColorSet:Maker:ImageFew"
+msgstr "Only {0} colors were found"
+
 msgid "ColorSet:Picker:Delete"
 msgstr "Delete this preset"
 

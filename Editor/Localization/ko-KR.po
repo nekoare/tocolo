@@ -1429,6 +1429,30 @@ msgstr "이미 있는 색이에요. 색 칸으로 드래그하면 바꿀 수 있
 msgid "ColorSet:Maker:PickFull"
 msgstr "색은 {0}개까지예요. 색 칸으로 드래그하면 바꿀 수 있어요"
 
+msgid "ColorSet:Maker:Image"
+msgstr "이미지에서"
+
+msgid "ColorSet:Maker:ImageAuto"
+msgstr "자동으로 고르기"
+
+msgid "ColorSet:Maker:ImageAutoTooltip"
+msgstr "이미지에 많은 색부터 순서대로, 고정하지 않은 칸의 색을 바꿔요. 선의 검은색과 여백의 흰색은 고르지 않아요"
+
+msgid "ColorSet:Maker:ImageAllLocked"
+msgstr "모든 칸이 고정되어 있어요"
+
+msgid "ColorSet:Maker:ImageHint"
+msgstr "이미지를 누르면 그 색을 끝에 추가해요. 색 칸으로 드래그하면 바꿔요"
+
+msgid "ColorSet:Maker:ImageEmpty"
+msgstr "Project의 텍스처를 여기에 넣어 주세요"
+
+msgid "ColorSet:Maker:ImageNone"
+msgstr "색을 찾지 못했어요"
+
+msgid "ColorSet:Maker:ImageFew"
+msgstr "{0}개의 색만 찾았어요"
+
 msgid "ColorSet:Picker:Delete"
 msgstr "이 프리셋 삭제"
 
