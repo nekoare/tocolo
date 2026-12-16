@@ -1845,7 +1845,8 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             return scratch;
         }
 
-        private static bool IsActive(EditJob job)
+        /// <summary>Run が job を実際に掛けるか（false なら素通し。準備できた job でも、画像の層やお手本の写し方が無ければ掛からない）</summary>
+        internal static bool IsActive(EditJob job)
         {
             if (job == null || job.edit == null || !job.edit.enabled) return false;
             // 重ね貼りの編集はテクスチャを変えない（範囲の色も変えない約束）。層が無いのは意図どおりなので警告もしない
