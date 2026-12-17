@@ -456,6 +456,12 @@ msgstr "박스 안에서는 Ctrl+클릭을 쓸 수 없어요(범위는 박스로
 msgid "Scene:Panel:NoPick"
 msgstr "색을 바꾸고 싶은 곳을 클릭해 주세요"
 
+msgid "Scene:Panel:NoPickKept"
+msgstr "만든 편집은 그대로 남아 있어요. 다음으로 색을 바꾸고 싶은 곳을 클릭해 주세요. [편집 목록]에서 다시 고를 수 있어요"
+
+msgid "Scene:Panel:ModeHint:Box"
+msgstr "박스 안: 모델을 클릭하면 박스가 나타나요. 박스 안쪽만 색이 바뀌어요."
+
 msgid "Scene:Panel:GroupScope"
 msgstr "범위"
 

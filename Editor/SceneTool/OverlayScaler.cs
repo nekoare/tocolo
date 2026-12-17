@@ -59,6 +59,8 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private const float GripWidth = 12f;
         /// <summary>中身の右に足す幅の合計（隙間＋つまみ）</summary>
         private const float GripSpace = GripGap + GripWidth;
+        /// <summary>つまみの札の高さ（基準倍率での px。背の低い色バーではこれより縮める）</summary>
+        private const float GripMarkHeight = 36f;
         private const string ScaleKeyPrefix = "ClickRecolor.OverlayScale.";
         private static readonly int s_gripHint = "ClickRecolor.OverlayGrip".GetHashCode();
 
@@ -79,6 +81,14 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             {
                 if (Dragging && EditorApplication.timeSinceStartup - s_lastDragTime > DragTimeoutSeconds) ForceEndDrag();
             };
+            // HideAndDontSave の画像はリロードで消えず、static の参照だけが外れて作り直されるので、ここで捨てる
+            AssemblyReloadEvents.beforeAssemblyReload += DestroyArrowsTexture;
+        }
+
+        private static void DestroyArrowsTexture()
+        {
+            if (s_arrowsTexture != null) Object.DestroyImmediate(s_arrowsTexture);
+            s_arrowsTexture = null;
         }
 
         /// <summary>つまみのドラッグを強制的に終える（hotControl も返す）。Scene 側で離し・押しを見たときや時間切れで呼ぶ</summary>
@@ -354,15 +364,85 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     }
                     break;
                 case EventType.Repaint:
-                    // 縦の細い帯（ホバーとドラッグ中は明るく）
-                    bool active = GUIUtility.hotControl == id || rect.Contains(e.mousePosition);
-                    var bar = new Rect(scope.baseWidth + GripGap + 4f, rect.y + 8f, 4f, Mathf.Max(0f, rect.height - 16f));
-                    EditorGUI.DrawRect(bar, active ? new Color(1f, 1f, 1f, 0.7f) : new Color(1f, 1f, 1f, 0.25f));
+                    DrawGripMark(scope, rect, GUIUtility.hotControl == id || rect.Contains(e.mousePosition));
                     break;
             }
             // 握ったまま離しが来なかった場合の保険: 生のイベントが離しなら終える
             if (Dragging && e.rawType == EventType.MouseUp) ForceEndDrag();
             EditorGUIUtility.AddCursorRect(rect, MouseCursor.ResizeHorizontal);
+        }
+
+        /// <summary>
+        /// つまみの見た目: 右端の中央に短い角丸の札と、左向き・右向きの三角を横に並べて描く（ホバーとドラッグ中は明るく）。
+        /// 全高の細い棒だと隣のスクロールバーと見分けにくいので、短くして形で左右に動かせることを示す。
+        /// つかめる範囲は rect（右端の上から下まで）のままで、見た目だけを中央に置く
+        /// </summary>
+        private static void DrawGripMark(in Scope scope, Rect hit, bool active)
+        {
+            float height = Mathf.Min(GripMarkHeight, hit.height - 6f);
+            if (height <= 0f) return;
+            var mark = new Rect(scope.baseWidth + GripGap, hit.y + (hit.height - height) * 0.5f, GripWidth, height);
+            GUI.DrawTexture(mark, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
+                new Color(1f, 1f, 1f, active ? 0.28f : 0.14f), 0f, 3f);
+
+            float arrowsHeight = Mathf.Min(ArrowsBaseHeight, height - 8f);
+            if (arrowsHeight < 8f) return;
+            var arrows = new Rect(mark.x, mark.center.y - arrowsHeight * 0.5f, GripWidth, arrowsHeight);
+            GUI.DrawTexture(arrows, ArrowsTexture, ScaleMode.ScaleToFit, true, 0f,
+                new Color(1f, 1f, 1f, active ? 0.95f : 0.65f), 0f, 0f);
+        }
+
+        /// <summary>つまみの三角（左向きと右向きを横に並べる）を描いた画像の、基準倍率での高さ</summary>
+        private const float ArrowsBaseHeight = 10f;
+        private static Texture2D s_arrowsTexture;
+
+        /// <summary>
+        /// つまみの三角の画像（白、ふちは縁取りなしで半透明にぼかす）。基準の 8 倍の解像度で作り、拡大しても段差が出ないようにする。
+        /// 1px の矩形を並べて塗る方式は、GUI.matrix で拡大すると段差がそのまま見えて汚い
+        /// </summary>
+        private static Texture2D ArrowsTexture
+        {
+            get
+            {
+                if (s_arrowsTexture != null) return s_arrowsTexture;
+                const int k = 8;
+                int w = (int)GripWidth * k, h = (int)ArrowsBaseHeight * k;
+                // 三角の大きさ（基準 px）: 幅 5・高さ 8、左右の間に 1。左は左向き、右は右向き
+                float triW = 5f * k, triH = 8f * k, gap = 1f * k;
+                float leftX = (w - triW * 2f - gap) * 0.5f;
+                float rightX = leftX + triW + gap;
+                float cy = h * 0.5f;
+                var pixels = new Color32[w * h];
+                const int sub = 4;
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        int hits = 0;
+                        for (int sy = 0; sy < sub; sy++)
+                        {
+                            for (int sx = 0; sx < sub; sx++)
+                            {
+                                float px = x + (sx + 0.5f) / sub;
+                                float dy = y + (sy + 0.5f) / sub - cy;
+                                // 左向き: 底辺は右（leftX + triW）。右向き: 底辺は左（rightX）
+                                if (InTriangle(leftX + triW - px, dy) || InTriangle(px - rightX, dy)) hits++;
+                            }
+                        }
+                        pixels[y * w + x] = new Color32(255, 255, 255, (byte)(255 * hits / (sub * sub)));
+                    }
+                }
+                s_arrowsTexture = new Texture2D(w, h, TextureFormat.RGBA32, false)
+                {
+                    hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
+                };
+                s_arrowsTexture.SetPixels32(pixels);
+                s_arrowsTexture.Apply();
+                return s_arrowsTexture;
+
+                // fromBase: 底辺からの距離（0 = 底辺、triW = 先端）。dy: 三角の中心の高さからのずれ
+                bool InTriangle(float fromBase, float dy) => fromBase >= 0f && fromBase <= triW && Mathf.Abs(dy) <= (1f - fromBase / triW) * triH * 0.5f;
+            }
         }
     }
 }

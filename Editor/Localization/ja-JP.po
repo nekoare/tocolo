@@ -456,6 +456,12 @@ msgstr "箱の中ではCtrl＋クリックは使えません（範囲は箱で�
 msgid "Scene:Panel:NoPick"
 msgstr "色を変えたいところをクリックしてください"
 
+msgid "Scene:Panel:NoPickKept"
+msgstr "作った編集はそのまま残っています。次に色を変えたいところをクリックしてください。［編集一覧］から選び直せます"
+
+msgid "Scene:Panel:ModeHint:Box"
+msgstr "箱の中: モデルをクリックすると箱が出ます。箱の内側だけ色が変わります。"
+
 msgid "Scene:Panel:GroupScope"
 msgstr "範囲"
 

@@ -92,7 +92,9 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                         EditGroups.Link(component, edit);
                     }
                     EditorUtility.SetDirty(component);
-                    // 連結のメンバーが増減したので、ハイライトする編集の集合を取り直す（同じ値なら publish しない）
+                    // 連結のメンバーが増減したので、ハイライトする編集の集合を取り直す（同じ値なら publish しない）。
+                    // ［選択範囲］が OFF でも、クリックしたときと同じく切り替えた範囲を少しの間だけ見せる（見比べながら選べるように）
+                    ToolSession.BeginHighlightFlash();
                     ToolSession.PublishHighlight();
                 }
             }

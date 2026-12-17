@@ -190,8 +190,14 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>「範囲」ブロックの背景（青系の薄い色）</summary>
         private static readonly Color ScopeBlockColor = new Color(0.30f, 0.45f, 0.70f, 0.18f);
 
-        /// <summary>「色」ブロックの背景（暖色系の薄い色）</summary>
-        private static readonly Color ColorBlockColor = new Color(0.75f, 0.50f, 0.30f, 0.18f);
+        /// <summary>
+        /// 「色」ブロックの背景（無彩色の薄い色）。色のついた背景だと、周りの色に引っぱられてホイールや元の色の見え方が変わるので色みを付けない。
+        /// 明るさは以前の暖色（0.75,0.50,0.30）の輝度にそろえ、パネルの地との差を保つ
+        /// </summary>
+        private static readonly Color ColorBlockColor = new Color(0.54f, 0.54f, 0.54f, 0.18f);
+
+        /// <summary>「色」ブロックの枠線（以前の暖色の背景と同じ色相。線なのでホイールの色の見え方にはほぼ響かない）</summary>
+        private static readonly Color ColorBlockBorder = new Color(0.75f, 0.50f, 0.30f, 0.50f);
 
         /// <summary>
         /// 対象設定済みのパネル本体。編集の有無にかかわらず「範囲」「色」の 2 ブロックを出し、
@@ -251,12 +257,13 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
                 EditorGUILayout.Space(6);
 
-                using (new BlockScope(ColorBlockColor, "Scene:Panel:GroupColor"))
+                // 編集を選んでいる（ホイールなどが出ている）ときだけ橙の枠で囲み、色をいじる場所だと示す。背景の面は無彩色のまま
+                using (new BlockScope(ColorBlockColor, "Scene:Panel:GroupColor", edit != null ? ColorBlockBorder : (Color?)null))
                 {
                     var preset = edit == null ? PresetEditRows.Find(component, ToolSession.CurrentPresetId) : null;
                     if (edit != null) DrawColorSection(component, edit);
                     else if (preset != null) DrawPresetSection(component, preset);
-                    else GUILayout.Label(Locales.Tr("Scene:Panel:NoPick"), EditorStyles.wordWrappedLabel);
+                    else DrawNoPick(component);
                 }
 
                 // 削除はパネルの最後（ブロックの外）に置く。これより後に部品が無いので、このイベント内で部品の数が変わらない
@@ -279,10 +286,37 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>
+        /// 編集を選んでいないときの色ブロック。残っている編集（画像だけ・配色も含む）があれば、それが残っていることを先に伝える
+        /// （色を決めた後に影響範囲を押すと選択が外れてホイールが消えるので、編集まで消えたと思わせない）。
+        /// 続けて、今の影響範囲の説明を 1 つだけ出す。編集を選んだ後は出さない: 色をいじる間にパネルの高さを変えないため
+        /// </summary>
+        private static void DrawNoPick(ClickRecolor component)
+        {
+            string key = EditListOverlay.CountDecided(component) > 0 ? "Scene:Panel:NoPickKept" : "Scene:Panel:NoPick";
+            GUILayout.Label(Locales.Tr(key), EditorStyles.wordWrappedLabel);
+            EditorGUILayout.Space(2);
+            GUILayout.Label(Locales.Tr(ModeHelpKey(ToolSession.Preset)), EditorStyles.wordWrappedMiniLabel);
+        }
+
+        private static string ModeHelpKey(RangePreset preset)
+        {
+            switch (preset)
+            {
+                // 「？」の説明は箱が出ている前提の文なので、まだ箱の無いクリック前には別の短い文を出す
+                case RangePreset.Box: return "Scene:Panel:ModeHint:Box";
+                case RangePreset.SameColor: return "Help:Mode:SameColor";
+                case RangePreset.SimilarColor: return "Help:Mode:SimilarColor";
+                default: return "Help:Mode:Island";
+            }
+        }
+
+        /// <summary>
         /// 背景色つきのブロック（見出し＋左右 4px の余白）。背景は Repaint 時に矩形を先に塗るので内容の背面になる
         /// </summary>
-        private static readonly Color GradientBlockColor = new Color(0.7875f, 0.525f, 0.315f, 0.18f); // 色ブロック（0.75,0.50,0.30）と同じ色相で 5% 明るく
-        private static readonly Color GradientBlockBorder = new Color(0.8269f, 0.5513f, 0.3308f, 0.50f); // 背景よりさらに 5% 明るく
+        // 背景は色ブロックの中に重ねて描くので、色ブロックと同じ無彩色にする（面で色みを付けると、ここだけ浮いて見える）。
+        // 枠線だけは橙: 小窓「表示切替」のグラデーションの印（箱のつまみの橙）と対応させるため。画像の枠の青緑も同じ考え
+        private static readonly Color GradientBlockColor = new Color(0.567f, 0.567f, 0.567f, 0.18f); // 色ブロック（0.54）より 5% 明るく
+        private static readonly Color GradientBlockBorder = new Color(0.8269f, 0.5513f, 0.3308f, 0.50f);
         // 「画像を入れる」の枠。グラデーションの枠と区別するため色相を変える（青緑）
         private static readonly Color DecalBlockColor = new Color(0.30f, 0.55f, 0.60f, 0.18f);
         private static readonly Color DecalBlockBorder = new Color(0.33f, 0.58f, 0.63f, 0.50f);
@@ -296,10 +330,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 if (Event.current.type == EventType.Repaint)
                 {
                     EditorGUI.DrawRect(rect, background);
-                    EditorGUI.DrawRect(new Rect(rect.x, rect.y, rect.width, 1f), border);
-                    EditorGUI.DrawRect(new Rect(rect.x, rect.yMax - 1f, rect.width, 1f), border);
-                    EditorGUI.DrawRect(new Rect(rect.x, rect.y, 1f, rect.height), border);
-                    EditorGUI.DrawRect(new Rect(rect.xMax - 1f, rect.y, 1f, rect.height), border);
+                    DrawFrame(rect, border);
                 }
                 EditorGUILayout.BeginHorizontal();
                 GUILayout.Space(BlockPadding);
@@ -317,15 +348,29 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             }
         }
 
+        /// <summary>rect の内側に 1px の枠線を描く</summary>
+        private static void DrawFrame(Rect rect, Color color)
+        {
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y, rect.width, 1f), color);
+            EditorGUI.DrawRect(new Rect(rect.x, rect.yMax - 1f, rect.width, 1f), color);
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y, 1f, rect.height), color);
+            EditorGUI.DrawRect(new Rect(rect.xMax - 1f, rect.y, 1f, rect.height), color);
+        }
+
         /// <summary>ブロックの左右の余白（影響範囲のボタンが 1 行に収まるかの判定にも使う）</summary>
         private const float BlockPadding = 4f;
 
         private readonly struct BlockScope : System.IDisposable
         {
-            public BlockScope(Color background, string headingKey)
+            /// <param name="border">null なら枠線を描かない</param>
+            public BlockScope(Color background, string headingKey, Color? border = null)
             {
                 var rect = EditorGUILayout.BeginVertical(GUILayout.Width(PanelWidth));
-                if (Event.current.type == EventType.Repaint) EditorGUI.DrawRect(rect, background);
+                if (Event.current.type == EventType.Repaint)
+                {
+                    EditorGUI.DrawRect(rect, background);
+                    if (border.HasValue) DrawFrame(rect, border.Value);
+                }
                 EditorGUILayout.BeginHorizontal();
                 GUILayout.Space(BlockPadding);
                 EditorGUILayout.BeginVertical();

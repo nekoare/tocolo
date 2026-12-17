@@ -456,6 +456,12 @@ msgstr "Ctrl+click is not available in Inside box mode (the box decides the rang
 msgid "Scene:Panel:NoPick"
 msgstr "Click the part you want to recolor"
 
+msgid "Scene:Panel:NoPickKept"
+msgstr "Your edits so far are kept. Click the next part you want to recolor. You can pick them again from [Edits]."
+
+msgid "Scene:Panel:ModeHint:Box"
+msgstr "Inside box: click the model and a box appears. Only what is inside the box is recolored."
+
 msgid "Scene:Panel:GroupScope"
 msgstr "Selection"
 
