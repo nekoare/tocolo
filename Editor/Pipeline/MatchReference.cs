@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Nekoare.ClickRecolor.Editor.Colors;
 using Nekoare.ClickRecolor.Editor.NDMF;
 using Nekoare.ClickRecolor.Editor.Picking;
+using Nekoare.ClickRecolor.Editor.Preset;
 using UnityEditor;
 using UnityEngine;
 
@@ -27,7 +28,7 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
 
     /// <summary>
     /// お手本の髪の色を測り、編集の控え（RecolorEdit.matchProfileData）を書き換える。
-    /// お手本の色は「対象アバターの Tocolo の編集のうち、お手本に合わせる以外をお手本のテクスチャに掛けた色」。
+    /// お手本の色は「対象アバターの Tocolo の編集（配色も含む）のうち、お手本に合わせる以外をお手本のテクスチャに掛けた色」。
     /// お手本に合わせる編集を反映しないのは、A を B に・B を A に合わせる堂々巡りを仕組みで起こさないため
     /// </summary>
     internal static class MatchReference
@@ -221,16 +222,16 @@ namespace Nekoare.ClickRecolor.Editor.Pipeline
             };
         }
 
-        /// <summary>avatarRoot の Tocolo の編集のうち、texture に掛かってお手本の色を変えるもの（お手本に合わせる編集を除く）と、それぞれの持ち主</summary>
-        private static List<RecolorEdit> ReferenceEdits(Transform avatarRoot, Texture2D texture, out List<ClickRecolor> owners)
+        /// <summary>avatarRoot の Tocolo の編集のうち、texture に掛かってお手本の色を変えるもの（配色の運び役も含む・お手本に合わせる編集を除く。掛ける順）と、それぞれの持ち主</summary>
+        internal static List<RecolorEdit> ReferenceEdits(Transform avatarRoot, Texture2D texture, out List<ClickRecolor> owners)
         {
             var result = new List<RecolorEdit>();
             owners = new List<ClickRecolor>();
             foreach (var component in avatarRoot.GetComponentsInChildren<ClickRecolor>(true))
             {
                 // 「ビルド時に反映」を見る（「プレビュー」は見ない）: 控えはビルドの入力なので、ビルドで焼かれるお手本の色に合わせる
-                if (component == null || component.edits == null || !component.applyOnBuild) continue;
-                foreach (var edit in component.edits)
+                if (component == null || !component.applyOnBuild) continue;
+                foreach (var edit in PresetCarriers.EditsOf(component))
                 {
                     if (edit == null || edit.sourceTexture != texture || edit.matchEnabled) continue;
                     if (!RecolorPreview.IsPreviewTarget(edit)) continue;

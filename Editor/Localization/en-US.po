@@ -1349,10 +1349,13 @@ msgid "Scene:ColorBar:SwapFailed"
 msgstr "Couldn't read the colors, so the preset wasn't applied"
 
 msgid "Scene:ColorBar:RangeEmpty"
-msgstr "Drag targets here"
+msgstr "Drag from Hierarchy"
+
+msgid "Scene:ColorBar:SwatchDragTooltip"
+msgstr "Drag onto another swatch to swap just those two colors"
 
 msgid "Scene:ColorBar:RangeTooltip"
-msgstr "What the preset is applied to. Drag GameObjects from the Hierarchy onto this button to add them and apply the current preset. Click to open the list and remove items with ×"
+msgstr "What the preset is applied to. Drag outfits, hair, accessories, etc. from the Hierarchy onto this button to add them and apply the current preset. Click to open the list and remove items with ×"
 
 msgid "Scene:ColorBar:RangeButton"
 msgstr "Targets ({0})"
@@ -1368,6 +1371,9 @@ msgstr "None yet"
 
 msgid "Scene:ColorBar:RangeClear"
 msgstr "Remove all"
+
+msgid "ColorSet:Picker:NoRangeHint"
+msgstr "Drop an outfit, hair, accessory, etc. onto [Drag from Hierarchy] in the color bar to apply the preset to all of it"
 
 msgid "ColorSet:Picker:Builtin"
 msgstr "Built-in presets"

@@ -62,6 +62,30 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
+        public void 色合わせのお手本の色には_配色が先_普通の編集が後で入る()
+        {
+            var texture = NewTexture();
+            var (component, _) = MakeComponent(texture, NewTexture());
+            var edit = new RecolorEdit { id = "edit", sourceTexture = texture, hasTarget = true };
+            component.edits.Add(edit);
+
+            var edits = MatchReference.ReferenceEdits(component.transform, texture, out var owners);
+
+            Assert.That(edits, Is.EqualTo(new[] { PresetCarriers.CarriersOf(component)[0], edit }));
+            Assert.That(owners, Is.EqualTo(new[] { component, component }));
+        }
+
+        [Test]
+        public void 色合わせのお手本の色には_無効にした配色は入らない()
+        {
+            var texture = NewTexture();
+            var (component, preset) = MakeComponent(texture);
+            preset.enabled = false;
+
+            Assert.That(MatchReference.ReferenceEdits(component.transform, texture, out _), Is.Empty);
+        }
+
+        [Test]
         public void 同じプリセットとテクスチャには同じ運び役を返し_有効と名前は今の値に合わせる()
         {
             var a = NewTexture();

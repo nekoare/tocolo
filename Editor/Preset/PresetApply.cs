@@ -52,13 +52,18 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             // 書き換える編集の「同じ色にする」組は、作り直した種に付け直して使う
             var together = PresetJoins.Resolve(seeds, existing?.joins, lightnessWeight, chromaWeight, PresetSplit.NearDistance);
             var (seedSlots, match) = SplitIntoSlots(seeds, areas, colors, mergeDistance, together);
-            List<Color> ColorsAt(int rot) => SlotColors(match, colors, rot);
+            List<Color> ColorsAt(int rot, IReadOnlyList<int> order) => SlotColors(match, colors, rot, order);
 
             // 適用先が変わったときはずらさない（前の適用先で数えたずれは、新しい適用先の枠には意味が無い）
+            bool step = !keepRotation.HasValue && rotate && sameRange != null && sameRange.sourceSetId == setId
+                && SameColors(sameRange.slotColors, ColorsAt(sameRange.rotation, sameRange.colorOrder));
             int rotation = keepRotation.HasValue ? ((keepRotation.Value % colors.Count) + colors.Count) % colors.Count
-                : rotate && sameRange != null && sameRange.sourceSetId == setId && SameColors(sameRange.slotColors, ColorsAt(sameRange.rotation))
-                ? (sameRange.rotation + 1) % colors.Count
+                : step ? (sameRange.rotation + 1) % colors.Count
                 : 0;
+            // 手で入れ替えた並びは、ずれと同じときだけ引き継ぐ（選び直すと、ずれと一緒に最初の当てはめ方へ戻る）
+            // 適用先を外したときは existing でなく previous から取る: 外した後の適用先が別の配色の編集と同じだと、existing はそちらになる
+            var orderFrom = keepRotation.HasValue ? previous : step ? sameRange : null;
+            var colorOrder = IsOrder(orderFrom?.colorOrder, colors.Count) ? orderFrom.colorOrder.ToList() : new List<int>();
             var preset = existing;
 
             Undo.RecordObject(component, "Tocolo: 配色を当てる");
@@ -76,7 +81,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             preset.textures = readTextures;
             preset.seeds = seeds;
             preset.seedSlots = seedSlots.ToList();
-            preset.slotColors = ColorsAt(rotation);
+            preset.slotColors = ColorsAt(rotation, colorOrder);
             preset.lightnessWeight = lightnessWeight;
             preset.chromaWeight = chromaWeight;
             preset.maxDistance = maxDistance;
@@ -85,6 +90,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             preset.rotation = rotation;
             preset.seedAreas = areas.ToList();
             preset.sourceColors = colors.ToList();
+            preset.colorOrder = colorOrder;
             preset.mergeDistance = mergeDistance;
             preset.boundaryBlur = ClampBoundaryBlur(boundaryBlur);
             YieldOverlaps(component, preset);
@@ -286,8 +292,44 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             var (seedSlots, match) = SplitIntoSlots(preset.seeds, preset.seedAreas, preset.sourceColors, mergeDistance, PresetJoins.Resolve(preset));
             Undo.RecordObject(component, "Tocolo: 近い色をまとめる");
             preset.seedSlots = seedSlots.ToList();
-            preset.slotColors = SlotColors(match, preset.sourceColors, preset.rotation);
+            preset.slotColors = SlotColors(match, preset.sourceColors, preset.rotation, preset.colorOrder);
             preset.mergeDistance = mergeDistance;
+            EditorUtility.SetDirty(component);
+            return true;
+        }
+
+        /// <summary>
+        /// preset の色が、colors（setId の配色）を当てた物で、色見本の 2 色を入れ替えられるか。
+        /// 当てたあとで配色の色が直されていると、バーの見本と編集の色が違うので入れ替えられない
+        /// </summary>
+        internal static bool CanSwapColors(RecolorPresetEdit preset, IReadOnlyList<Color> colors, string setId) =>
+            preset?.sourceColors != null && colors != null && colors.Count > 1 && preset.sourceSetId == setId && SameShown(preset.sourceColors, colors)
+            && preset.seeds != null && preset.seeds.Count > 0 && preset.seedSlots != null && preset.seedSlots.Count == preset.seeds.Count
+            && preset.seedAreas != null && preset.seedAreas.Count == preset.seeds.Count;
+
+        // SequenceEqual にしないのは、シーンに保存して読み直した色は末尾の桁が変わることがあり、開き直しただけで別の色と見なされるため
+        private static bool SameShown(IReadOnlyList<Color> a, IReadOnlyList<Color> b) =>
+            a.Count == b.Count && Enumerable.Range(0, a.Count).All(i => a[i] == b[i]);
+
+        /// <summary>
+        /// 色見本の並び（ShownOrder）の a 番目と b 番目の色だけを入れ替える。ほかの色の当たる場所と枠の分け方は変えない。
+        /// どこにも当たっていない色とも入れ替えられる。取り消し 1 回で戻る。入れ替えられなければ何もせず false
+        /// </summary>
+        internal static bool SwapColors(ClickRecolor component, RecolorPresetEdit preset, int a, int b)
+        {
+            if (component == null || !CanSwapColors(preset, preset?.sourceColors, preset?.sourceSetId)) return false;
+            int count = preset.sourceColors.Count;
+            if (a == b || a < 0 || b < 0 || a >= count || b >= count) return false;
+
+            var order = IsOrder(preset.colorOrder, count) ? preset.colorOrder.ToList() : Enumerable.Range(0, count).ToList();
+            int rotation = ((preset.rotation % count) + count) % count;
+            int from = (a + rotation) % count, to = (b + rotation) % count;
+            (order[from], order[to]) = (order[to], order[from]);
+
+            var match = PresetSplit.MatchColorsByLightness(preset.seeds, preset.seedAreas, preset.seedSlots, preset.sourceColors);
+            Undo.RecordObject(component, "Tocolo: 2色を入れ替える");
+            preset.colorOrder = order;
+            preset.slotColors = SlotColors(match, preset.sourceColors, rotation, order);
             EditorUtility.SetDirty(component);
             return true;
         }
@@ -328,7 +370,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             var shown = colors.ToList();
             if (preset == null || preset.sourceSetId != setId || shown.Count == 0) return shown;
             int rotation = ((preset.rotation % shown.Count) + shown.Count) % shown.Count;
-            for (int k = 0; k < shown.Count; k++) shown[k] = colors[(k + rotation) % colors.Count];
+            for (int k = 0; k < shown.Count; k++) shown[k] = ColorAt(colors, k + rotation, preset.colorOrder);
             return shown;
         }
 
@@ -346,8 +388,18 @@ namespace Nekoare.ClickRecolor.Editor.Preset
             return (seedSlots, PresetSplit.MatchColorsByLightness(seeds, areas, seedSlots, colors));
         }
 
-        private static List<Color> SlotColors(int[] match, IReadOnlyList<Color> colors, int rotation)
-            => match.Select(c => colors[(c + rotation) % colors.Count]).ToList();
+        private static List<Color> SlotColors(int[] match, IReadOnlyList<Color> colors, int rotation, IReadOnlyList<int> order)
+            => match.Select(c => ColorAt(colors, c + rotation, order)).ToList();
+
+        private static Color ColorAt(IReadOnlyList<Color> colors, int index, IReadOnlyList<int> order)
+        {
+            int i = index % colors.Count;
+            return colors[IsOrder(order, colors.Count) ? order[i] : i];
+        }
+
+        /// <summary>order が 0〜count-1 の並べ替えか。入れ替えていない編集（空）や、色の数が変わった配色・壊れた保存値では false</summary>
+        private static bool IsOrder(IReadOnlyList<int> order, int count)
+            => order != null && order.Count == count && order.OrderBy(i => i).SequenceEqual(Enumerable.Range(0, count));
 
         /// <summary>
         /// targets が今すぐ当てられるか（適用先に、component の除外リストに無い、メッシュとメインテクスチャのある Renderer がある）。
@@ -468,7 +520,7 @@ namespace Nekoare.ClickRecolor.Editor.Preset
         /// （同じ id のプリセットの色が書き換わっていたら、ずらさず当て直す）
         /// </summary>
         private static bool SameColors(List<Color> current, List<Color> expected)
-            => current != null && current.Count > 0 && current.SequenceEqual(expected);
+            => current != null && current.Count > 0 && SameShown(current, expected);
 
         private static string NameOf(List<GameObject> range)
             => range.Count == 1 ? range[0].name : range[0].name + " +" + (range.Count - 1);

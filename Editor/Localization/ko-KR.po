@@ -1349,10 +1349,13 @@ msgid "Scene:ColorBar:SwapFailed"
 msgstr "색을 읽지 못해 배색을 바꾸지 못했습니다"
 
 msgid "Scene:ColorBar:RangeEmpty"
-msgstr "적용 대상을 드래그"
+msgstr "Hierarchy에서 드래그"
+
+msgid "Scene:ColorBar:SwatchDragTooltip"
+msgstr "다른 색 견본으로 드래그하면 그 두 색만 서로 바꿉니다"
 
 msgid "Scene:ColorBar:RangeTooltip"
-msgstr "프리셋을 적용할 대상입니다. Hierarchy에서 GameObject를 이 버튼으로 드래그하면 추가하고 지금 프리셋을 적용합니다. 누르면 목록이 열리고 ×로 뺄 수 있습니다"
+msgstr "프리셋을 적용할 대상입니다. Hierarchy에서 의상, 머리카락, 소품 등을 이 버튼으로 드래그하면 추가하고 지금 프리셋을 적용합니다. 누르면 목록이 열리고 ×로 뺄 수 있습니다"
 
 msgid "Scene:ColorBar:RangeButton"
 msgstr "적용 대상 ({0})"
@@ -1368,6 +1371,9 @@ msgstr "아직 없습니다"
 
 msgid "Scene:ColorBar:RangeClear"
 msgstr "모두 제외"
+
+msgid "ColorSet:Picker:NoRangeHint"
+msgstr "의상, 머리카락, 소품 등을 색 바의 [Hierarchy에서 드래그]에 넣으면 전체에 프리셋이 적용됩니다"
 
 msgid "ColorSet:Picker:Builtin"
 msgstr "기본 프리셋"

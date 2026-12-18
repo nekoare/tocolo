@@ -194,10 +194,10 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// 「色」ブロックの背景（無彩色の薄い色）。色のついた背景だと、周りの色に引っぱられてホイールや元の色の見え方が変わるので色みを付けない。
         /// 明るさは以前の暖色（0.75,0.50,0.30）の輝度にそろえ、パネルの地との差を保つ
         /// </summary>
-        private static readonly Color ColorBlockColor = new Color(0.54f, 0.54f, 0.54f, 0.18f);
+        internal static readonly Color ColorBlockColor = new Color(0.54f, 0.54f, 0.54f, 0.18f);
 
         /// <summary>「色」ブロックの枠線（以前の暖色の背景と同じ色相。線なのでホイールの色の見え方にはほぼ響かない）</summary>
-        private static readonly Color ColorBlockBorder = new Color(0.75f, 0.50f, 0.30f, 0.50f);
+        internal static readonly Color ColorBlockBorder = new Color(0.75f, 0.50f, 0.30f, 0.50f);
 
         /// <summary>
         /// 対象設定済みのパネル本体。編集の有無にかかわらず「範囲」「色」の 2 ブロックを出し、
@@ -349,7 +349,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         }
 
         /// <summary>rect の内側に 1px の枠線を描く</summary>
-        private static void DrawFrame(Rect rect, Color color)
+        internal static void DrawFrame(Rect rect, Color color)
         {
             EditorGUI.DrawRect(new Rect(rect.x, rect.y, rect.width, 1f), color);
             EditorGUI.DrawRect(new Rect(rect.x, rect.yMax - 1f, rect.width, 1f), color);

@@ -768,6 +768,75 @@ namespace Nekoare.ClickRecolor.Tests
         }
 
         [Test]
+        public void 色見本の2色を入れ替えると_その2色だけが入れ替わる()
+        {
+            var plate = AddPlate("Plate");
+            var preset = Apply(new[] { plate });
+
+            Assert.That(PresetApply.SwapColors(_component, preset, 1, 2), Is.True);
+
+            Assert.That(preset.slotColors, Is.EqualTo(new[] { Magenta, Cyan }));
+            Assert.That(PresetApply.ShownOrder(Colors, preset, SetId), Is.EqualTo(new[] { Yellow, Magenta, Cyan }));
+        }
+
+        [Test]
+        public void 使われていない色と入れ替えると_もう一方の色の場所は変わらない()
+        {
+            var preset = Apply(new[] { AddPlate("Plate") });
+
+            PresetApply.SwapColors(_component, preset, 0, 1);
+
+            Assert.That(preset.slotColors, Is.EqualTo(new[] { Yellow, Magenta }));
+        }
+
+        [Test]
+        public void 入れ替えた2色は_ずらしても_分け直しても_メッシュを外して戻しても残る()
+        {
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            var preset = Apply(new[] { a, b });
+            PresetApply.SwapColors(_component, preset, 1, 2);
+
+            Apply(new[] { a, b });
+            Assert.That(preset.rotation, Is.EqualTo(1));
+            Assert.That(PresetApply.ShownColors(preset), Is.EqualTo(new[] { Magenta, Cyan, Yellow }));
+            var before = preset.slotColors.ToList();
+
+            PresetApply.Regroup(_component, preset, 1f);
+            PresetApply.Regroup(_component, preset, 0f);
+            PresetApply.SetRendererOn(_component, preset, b.GetComponent<Renderer>(), false);
+            PresetApply.SetRendererOn(_component, preset, b.GetComponent<Renderer>(), true);
+
+            Assert.That(preset.slotColors, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void 適用先を外して別の配色と同じ適用先になっても_入れ替えた2色は残る()
+        {
+            var a = AddPlate("A");
+            var b = AddPlate("B");
+            var preset = Apply(new[] { a, b });
+            PresetApply.SwapColors(_component, preset, 1, 2);
+            var shown = PresetApply.ShownColors(preset);
+            PresetApply.Apply(_component, new[] { a }, Colors, "other", 0f, rotate: false);
+
+            Assert.That(PresetApply.SetRange(_component, preset.id, new[] { a }), Is.True);
+
+            Assert.That(PresetApply.ShownColors(PresetApply.FindForRange(_component, new[] { a })), Is.EqualTo(shown));
+        }
+
+        [Test]
+        public void 配色を選び直すと_入れ替えた2色は元に戻る()
+        {
+            var plate = AddPlate("Plate");
+            PresetApply.SwapColors(_component, Apply(new[] { plate }), 1, 2);
+
+            var reselected = PresetApply.Apply(_component, new[] { plate }, Colors, SetId, 0f, rotate: false);
+
+            Assert.That(reselected.slotColors, Is.EqualTo(new[] { Cyan, Magenta }));
+        }
+
+        [Test]
         public void 同じidでも色が変わったプリセットは_ずらさずに当て直す()
         {
             var plate = AddPlate("Plate");

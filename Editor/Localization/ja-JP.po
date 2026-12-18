@@ -1340,7 +1340,7 @@ msgid "Scene:ColorBar:SwapEmptyPreset"
 msgstr "配色に色がありません"
 
 msgid "Scene:ColorBar:SwapNoRange"
-msgstr "適用先をドラッグすると押せます"
+msgstr "適用先に色を変えたい物を入れると押せます"
 
 msgid "Scene:ColorBar:SwapNoRenderer"
 msgstr "適用先にテクスチャのあるRendererがありません"
@@ -1349,10 +1349,13 @@ msgid "Scene:ColorBar:SwapFailed"
 msgstr "色を読めなかったため、色を変えられませんでした"
 
 msgid "Scene:ColorBar:RangeEmpty"
-msgstr "適用先をドラッグ"
+msgstr "Hierarchyからドラッグ"
+
+msgid "Scene:ColorBar:SwatchDragTooltip"
+msgstr "別の色見本へドラッグすると、その2色だけを入れ替えます"
 
 msgid "Scene:ColorBar:RangeTooltip"
-msgstr "配色を当てる物です。HierarchyからGameObjectをこのボタンにドラッグすると、足して今の配色を当てます。押すと一覧が開き、×で外せます"
+msgstr "配色を当てる物です。Hierarchyから衣装・髪・小物などをこのボタンにドラッグすると、足して今の配色を当てます。押すと一覧が開き、×で外せます"
 
 msgid "Scene:ColorBar:RangeButton"
 msgstr "適用先（{0}）"
@@ -1368,6 +1371,9 @@ msgstr "まだありません"
 
 msgid "Scene:ColorBar:RangeClear"
 msgstr "全部外す"
+
+msgid "ColorSet:Picker:NoRangeHint"
+msgstr "衣装・髪・小物などを、色バーの［Hierarchyからドラッグ］へ入れると、全体に配色が当たります"
 
 msgid "ColorSet:Picker:Builtin"
 msgstr "用意した配色"

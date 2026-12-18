@@ -62,6 +62,11 @@ namespace Nekoare.ClickRecolor
         public List<float> seedAreas = new List<float>();
         /// <summary>当てたプリセットの色の並び（sRGB）</summary>
         public List<Color> sourceColors = new List<Color>();
+        /// <summary>
+        /// 色バーの色見本のドラッグで入れ替えた並び（sourceColors の番号の並べ替え）。入れ替えていなければ空。
+        /// sourceColors を並べ替えて覚えないのは、色は明るさの順に当てるので、並びを変えても当たる場所が変わらないため
+        /// </summary>
+        public List<int> colorOrder = new List<int>();
         /// <summary>枠に分けたときの「近い色をまとめる」の値</summary>
         public float mergeDistance;
         /// <summary>

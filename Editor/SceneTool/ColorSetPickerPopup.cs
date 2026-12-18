@@ -27,7 +27,17 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>自分のプリセットを選んでいる間だけ出す［直す］［消す］の行の高さ</summary>
         private const float ActionsHeight = 22f;
 
+        /// <summary>適用先が空のときだけ出す、適用先の入れ方の案内の高さ（2 行）</summary>
+        private const float HintHeight = 30f;
+
         private Vector2 _scroll;
+
+        // 適用先が空だと、配色を選んでも窓が閉じるだけで何も変わらず、次に何をするか分からない
+        private static float HintSpace()
+        {
+            ToolSession.TryGetActiveRoot(out var root);
+            return PresetRangeField.Alive(ToolSession.PresetTargets, root).Count == 0 ? HintHeight + SectionGap : 0f;
+        }
 
         public override Vector2 GetWindowSize()
         {
@@ -59,7 +69,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             new Rect(Pad + column * (bandWidth + ColumnGap), top + row * RowStep, bandWidth, BandHeight);
 
         private static float ContentHeight(UserColorSets user) =>
-            Pad + HeadingHeight + BuiltinRows * RowStep
+            Pad + HintSpace() + HeadingHeight + BuiltinRows * RowStep
             + SectionGap + HeadingHeight + UserRows(user) * RowStep
             + Pad;
 
@@ -80,6 +90,12 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
             _scroll = GUI.BeginScrollView(rect, _scroll, new Rect(0f, 0f, viewWidth, contentHeight));
             float y = Pad;
+            float hintSpace = HintSpace();
+            if (hintSpace > 0f)
+            {
+                GUI.Label(new Rect(Pad, y, viewWidth - Pad * 2f, HintHeight), Locales.Tr("ColorSet:Picker:NoRangeHint"), EditorStyles.wordWrappedMiniLabel);
+                y += hintSpace;
+            }
 
             GUI.Label(new Rect(Pad, y, viewWidth - Pad * 2f, HeadingHeight), Locales.Tr("ColorSet:Picker:Builtin"), EditorStyles.miniBoldLabel);
             y += HeadingHeight;

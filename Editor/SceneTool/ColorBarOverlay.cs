@@ -15,14 +15,18 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
     internal sealed class ColorBarOverlay : IMGUIOverlay
     {
         internal const string Id = "ClickRecolor/ColorBar";
-        /// <summary>中身が未測定のときの推定の高さ（見出し 1 行＋色見本）</summary>
-        internal const float EstimatedHeight = 48f;
+        /// <summary>中身が未測定のときの推定の高さ（見出し 1 行＋色見本＋囲みの余白）</summary>
+        internal const float EstimatedHeight = HeaderHeight + SwatchHeight + SectionPadding * 2f;
 
         private const string OpenKey = "ClickRecolor.ColorBarOpen";
         private const float SwatchWidth = 30f;
         private const float SwatchHeight = 26f;
         private const float SwatchGap = 2f;
-        private const float SectionGap = 12f;
+        private const float SectionGap = 6f;
+        /// <summary>区画の囲みの内側の余白</summary>
+        private const float SectionPadding = 5f;
+        /// <summary>区画の枠線。色見本の見え方が変わらないよう、地（ToolPanelOverlay.ColorBlockColor）と同じく色みを付けない</summary>
+        private static readonly Color SectionBorder = new Color(0.54f, 0.54f, 0.54f, 0.45f);
         private const float FavoriteButtonWidth = 22f;
         private const float FavoritesButtonGap = 6f;
         /// <summary>
@@ -36,9 +40,12 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         /// <summary>押せないときの色見本の濃さ</summary>
         private const float DisabledAlpha = 0.35f;
         /// <summary>
-        /// プリセットの適用先の欄の幅。名前の長さで変えない（適用先を入れるたびにバー全体の幅が変わり、Scene の上で横へずれる）
+        /// プリセットの適用先の欄のいちばん狭い幅。空のときの文言が入らない言語では広げるが、適用先の有無では変えない（適用先を入れるたびにバー全体の幅が変わり、Scene の上で横へずれる）
         /// </summary>
-        private const float RangeFieldWidth = 110f;
+        private const float RangeFieldMinWidth = 110f;
+        private const float DropTextInset = 4f;
+        /// <summary>測った文字の幅に掛ける余裕。バーを縮小して描くと、文字の幅は倍率どおりには縮まず、測った幅ちょうどでは末尾が切れる</summary>
+        private const float DropTextSlack = 1.15f;
         private const float SwapButtonWidth = 24f;
         /// <summary>［画像から色をとる］の文字の左右の余白</summary>
         private const float ImageButtonPadding = 12f;
@@ -104,8 +111,12 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         private static ColorSet s_preset;
         // 色見本に並べる順（適用先の編集が当てはめ方をずらしていれば、その数だけ回した順）
         private static List<Color> s_presetShown = new List<Color>();
+        // 色見本をドラッグして 2 色を入れ替えられるか（適用先に、選んでいる配色を当てた編集がある）
+        private static bool s_canSwapColors;
+        private static int s_dragSwatch = -1;
         private static FavoriteState s_favoriteState;
         private static float s_presetButtonWidth;
+        private static float s_rangeFieldWidth;
         private static float s_presetWidth;
 
         private enum FavoriteState { CanAdd, Already, Disabled }
@@ -143,15 +154,42 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                 {
                     DrawImageButton();
                     GUILayout.Space(SectionGap);
-                    DrawRecentColors();
+                    // パネルの「色」ブロックと同じ条件で同じ枠にする（色見本を押すと、そのブロックの色に入る）
+                    bool editing = s_destination.kind != ColorBarDestinationKind.NoEdit;
+                    using (new SectionScope(s_recentWidth, editing ? ToolPanelOverlay.ColorBlockBorder : SectionBorder)) DrawRecentColors();
                     GUILayout.Space(SectionGap);
-                    DrawPreset(containerWindow);
+                    using (new SectionScope(s_presetWidth, SectionBorder)) DrawPreset(containerWindow);
                 }
             }
             finally
             {
                 EditorGUILayout.EndVertical();
                 OverlayScaler.End(this, scope);
+            }
+        }
+
+        /// <summary>区画 1 つを、メインのパネルのブロックと同じ地と枠線で囲む。contentWidth は余白を含まない幅</summary>
+        private readonly struct SectionScope : System.IDisposable
+        {
+            public SectionScope(float contentWidth, Color border)
+            {
+                var rect = EditorGUILayout.BeginVertical(GUILayout.Width(contentWidth + SectionPadding * 2f));
+                if (Event.current.type == EventType.Repaint)
+                {
+                    EditorGUI.DrawRect(rect, ToolPanelOverlay.ColorBlockColor);
+                    ToolPanelOverlay.DrawFrame(rect, border);
+                }
+                GUILayout.Space(SectionPadding);
+                EditorGUILayout.BeginHorizontal();
+                GUILayout.Space(SectionPadding);
+            }
+
+            public void Dispose()
+            {
+                GUILayout.Space(SectionPadding);
+                EditorGUILayout.EndHorizontal();
+                GUILayout.Space(SectionPadding);
+                EditorGUILayout.EndVertical();
             }
         }
 
@@ -182,13 +220,16 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             float emptyWidth = s_emptyStyle.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:Empty"))).x;
             s_emptyWidth = emptyWidth;
             s_presetButtonWidth = ColorBarLayout.PullDownWidth(EditorStyles.miniPullDown.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:Preset"))).x);
-            s_presetWidth = Mathf.Max(s_presetButtonWidth + SwatchGap + RangeFieldWidth + SwatchGap + SwapButtonWidth + SwatchGap + SwapButtonWidth, PresetSwatchesWidth());
+            s_rangeFieldWidth = Mathf.Max(RangeFieldMinWidth, DropTextInset + MiniLabelWidth("Scene:ColorBar:RangeEmpty") * DropTextSlack + DropArrowWidth);
+            s_presetWidth = Mathf.Max(s_presetButtonWidth + SwatchGap + s_rangeFieldWidth + SwatchGap + SwapButtonWidth + SwatchGap + SwapButtonWidth, PresetSwatchesWidth());
 
             var range = PresetRangeField.Alive(ToolSession.PresetTargets, hasRoot ? root : null);
             s_rangeCount = range.Count;
             s_rangeTooltip = RangeTooltip(range);
             s_applyBlock = PresetRangeField.Block(component, range, s_preset.colors.Count);
-            s_presetShown = PresetApply.ShownOrder(s_preset.colors, PresetApply.FindForRange(component, range), s_preset.id);
+            var applied = PresetApply.FindForRange(component, range);
+            s_presetShown = PresetApply.ShownOrder(s_preset.colors, applied, s_preset.id);
+            s_canSwapColors = PresetApply.CanSwapColors(applied, s_preset.colors, s_preset.id);
 
             // Scene の幅に収まらないときは、最近使った色の数を減らす。配色は減らさない
             var recentAll = RecentColors.Get();
@@ -197,7 +238,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             s_favoritesButtonWidth = ColorBarLayout.PullDownWidth(EditorStyles.miniPullDown.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:Favorites"))).x);
             s_imageButtonWidth = EditorStyles.miniButton.CalcSize(new GUIContent(Locales.Tr("Scene:ColorBar:Image"))).x + ImageButtonPadding;
             // ☆は最近使った色の行の頭に置く（並べる色の数に関わらず常にある）
-            float fixedWidth = s_imageButtonWidth + SectionGap * 2f + s_presetWidth + FavoriteButtonWidth + SwatchGap;
+            float fixedWidth = s_imageButtonWidth + SectionGap * 2f + SectionPadding * 4f + s_presetWidth + FavoriteButtonWidth + SwatchGap;
             int slots = ColorBarLayout.SlotsIn(fitWidth - fixedWidth, SwatchWidth, SwatchGap);
             while (true)
             {
@@ -259,12 +300,12 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         /// <summary>
         /// ［画像から色をとる］。押すと色バーの上に小窓「画像」を出し入れする（押している間は押し込んだ見た目のまま）。
-        /// 色見本の行にそろえて置く（見出しの行まで伸ばすと、隣の区画よりボタンだけが大きく見える）
+        /// ボタン 1 つだけなので囲まず、隣の囲みの縦の中央に色見本と同じ高さで置く（高さいっぱいに伸ばすと、ボタンだけが大きく見える）
         /// </summary>
         private static void DrawImageButton()
         {
-            var area = GUILayoutUtility.GetRect(s_imageButtonWidth, HeaderHeight + SwatchHeight, GUILayout.Width(s_imageButtonWidth), GUILayout.Height(HeaderHeight + SwatchHeight));
-            var rect = new Rect(area.x, area.yMax - SwatchHeight, area.width, SwatchHeight);
+            var area = GUILayoutUtility.GetRect(s_imageButtonWidth, EstimatedHeight, GUILayout.Width(s_imageButtonWidth), GUILayout.Height(EstimatedHeight));
+            var rect = new Rect(area.x, area.y + (area.height - SwatchHeight) * 0.5f, area.width, SwatchHeight);
             bool open = ColorBarImageOverlay.IsOpen;
             bool next = GUI.Toggle(rect, open, new GUIContent(Locales.Tr("Scene:ColorBar:Image"), Locales.Tr("Scene:ColorBar:ImageTooltip")), s_headerButton);
             if (next != open) ColorBarImageOverlay.IsOpen = next;
@@ -274,7 +315,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
         {
             using (new EditorGUILayout.VerticalScope(GUILayout.Width(s_recentWidth)))
             {
-                var header = GUILayoutUtility.GetRect(new GUIContent(Locales.Tr("Scene:Color:Recent")), EditorStyles.miniLabel, GUILayout.Width(s_recentWidth), GUILayout.Height(HeaderHeight));
+                var header = GUILayoutUtility.GetRect(s_recentWidth, HeaderHeight, GUILayout.Width(s_recentWidth), GUILayout.Height(HeaderHeight));
                 float labelWidth = MiniLabelWidth("Scene:Color:Recent");
                 GUI.Label(new Rect(header.x, header.y, labelWidth, header.height), Locales.Tr("Scene:Color:Recent"), EditorStyles.miniLabel);
                 var favoritesRect = ColorBarLayout.HeaderButton(header, header.x + labelWidth + FavoritesButtonGap, s_favoritesButtonWidth);
@@ -308,11 +349,11 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
             using (new EditorGUILayout.VerticalScope(GUILayout.Width(s_presetWidth)))
             {
                 var buttonContent = new GUIContent(Locales.Tr("Scene:ColorBar:Preset"), Locales.Tr("Scene:ColorBar:PresetTooltip"));
-                // 高さは他の区画の見出し（miniLabel）に合わせる。ボタンの高さで取ると、この区画の色見本だけ下にずれる
-                var headerRect = GUILayoutUtility.GetRect(buttonContent, EditorStyles.miniLabel, GUILayout.Width(s_presetWidth), GUILayout.Height(HeaderHeight));
+                // 高さは他の区画の見出しに合わせ、スタイルを渡さずに取る。スタイルの余白が付くと、区画ごとに囲みの高さと色見本の位置がずれる
+                var headerRect = GUILayoutUtility.GetRect(s_presetWidth, HeaderHeight, GUILayout.Width(s_presetWidth), GUILayout.Height(HeaderHeight));
                 var buttonRect = ColorBarLayout.HeaderButton(headerRect, headerRect.x, s_presetButtonWidth);
                 bool open = GUI.Button(buttonRect, buttonContent, s_headerPullDown);
-                var rangeRect = ColorBarLayout.HeaderButton(headerRect, buttonRect.xMax + SwatchGap, RangeFieldWidth);
+                var rangeRect = ColorBarLayout.HeaderButton(headerRect, buttonRect.xMax + SwatchGap, s_rangeFieldWidth);
                 bool openRange = DrawRangeButton(rangeRect);
                 var swapRect = ColorBarLayout.HeaderButton(headerRect, rangeRect.xMax + SwatchGap, SwapButtonWidth);
                 bool swap = DrawSwapButton(swapRect);
@@ -325,17 +366,23 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     GUI.Label(new Rect(row.x, row.y, swatchesWidth, row.height), Locales.Tr("Scene:ColorBar:Empty"), s_emptyStyle);
                 }
                 Color? clicked = null;
+                int swapFrom = -1, swapTo = -1;
+                HandleSwatchDrag(row, ref clicked, ref swapFrom, ref swapTo);
                 for (int i = 0; i < s_presetShown.Count; i++)
                 {
                     var color = s_presetShown[i];
                     var rect = SwatchRect(row, i);
                     // 色見本のボタンより先に見る（ボタンは右ボタンでも押されたことになる）。色を入れられない間でも消せる
                     if (s_preset.CanEdit && IsRightMouseDown(rect)) ShowRemoveColorMenu(s_preset.id, color);
-                    if (DrawSwatch(rect, color, "#" + AvatarColors.Hex(color))) clicked = color;
+                    string tooltip = "#" + AvatarColors.Hex(color);
+                    if (s_canSwapColors) tooltip += "\n" + Locales.Tr("Scene:ColorBar:SwatchDragTooltip");
+                    if (DrawSwatch(rect, color, tooltip, s_canSwapColors)) clicked = color;
                 }
+                DrawSwatchDragFrames(row);
 
                 // 並びを描き終えてから実行する（描いている途中で編集や保存データを書き換えない）
                 if (clicked.HasValue) Apply(clicked.Value);
+                if (swapTo >= 0) SwapPresetColors(swapFrom, swapTo);
                 if (swap) ApplyPreset(window, rotate: true);
                 if (startNew) PresetRangePopup.StartNew();
                 // 最後に呼ぶ: 窓を開くと、この描画はそこで打ち切られる
@@ -352,6 +399,91 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     PopupWindow.Show(anchor, new ColorSetPickerPopup());
                 }
             }
+        }
+
+        /// <summary>
+        /// 配色の色見本を別の色見本へドラッグしたら、その 2 つの番号を返す。動かさずに離したときは clicked に入れる（押したときと同じ）。
+        /// 色見本のボタンより先に見る: ボタンに押下を渡すと、ドラッグの終わりを受け取れない
+        /// </summary>
+        private static void HandleSwatchDrag(Rect row, ref Color? clicked, ref int swapFrom, ref int swapTo)
+        {
+            int id = GUIUtility.GetControlID(FocusType.Passive);
+            var e = Event.current;
+            switch (e.GetTypeForControl(id))
+            {
+                case EventType.MouseDown:
+                    int pressed = SwatchAt(row, e.mousePosition);
+                    if (!s_canSwapColors || e.button != 0 || pressed < 0) return;
+                    s_dragSwatch = pressed;
+                    GUIUtility.hotControl = id;
+                    e.Use();
+                    break;
+                case EventType.MouseDrag:
+                    if (GUIUtility.hotControl != id) return;
+                    SceneView.RepaintAll();
+                    e.Use();
+                    break;
+                case EventType.MouseUp:
+                    if (GUIUtility.hotControl != id || e.button != 0) return;
+                    int released = SwatchAt(row, e.mousePosition);
+                    if (released >= 0 && released == s_dragSwatch)
+                    {
+                        if (s_destination.CanApply) clicked = s_presetShown[released];
+                    }
+                    else if (released >= 0)
+                    {
+                        swapFrom = s_dragSwatch;
+                        swapTo = released;
+                    }
+                    s_dragSwatch = -1;
+                    GUIUtility.hotControl = 0;
+                    SceneView.RepaintAll();
+                    e.Use();
+                    break;
+                case EventType.Repaint:
+                    // 離したことを受け取れないまま掴みが外れたとき（窓の切り替えなど）に、枠を残さない。
+                    // id と比べないのは、Scene ビューが 2 枚あると、掴んでいない方のバーの描画でドラッグが切れるため
+                    if (GUIUtility.hotControl == 0) s_dragSwatch = -1;
+                    break;
+            }
+        }
+
+        private static int SwatchAt(Rect row, Vector2 position)
+        {
+            for (int i = 0; i < s_presetShown.Count; i++)
+            {
+                if (SwatchRect(row, i).Contains(position)) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>ドラッグ中、掴んだ色見本と、離すと入れ替わる色見本を枠で囲む</summary>
+        private static void DrawSwatchDragFrames(Rect row)
+        {
+            if (Event.current.type != EventType.Repaint || s_dragSwatch < 0) return;
+            DrawFrame(SwatchRect(row, s_dragSwatch));
+            int over = SwatchAt(row, Event.current.mousePosition);
+            if (over >= 0 && over != s_dragSwatch) DrawFrame(SwatchRect(row, over));
+        }
+
+        private static void DrawFrame(Rect rect)
+        {
+            const float Thickness = 2f;
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y, rect.width, Thickness), Color.white);
+            EditorGUI.DrawRect(new Rect(rect.x, rect.yMax - Thickness, rect.width, Thickness), Color.white);
+            EditorGUI.DrawRect(new Rect(rect.x, rect.y, Thickness, rect.height), Color.white);
+            EditorGUI.DrawRect(new Rect(rect.xMax - Thickness, rect.y, Thickness, rect.height), Color.white);
+        }
+
+        /// <summary>適用先に当てた配色の、色見本の 2 色を入れ替える。編集は控えを使わず引き直す（Apply と同じ理由）</summary>
+        private static void SwapPresetColors(int from, int to)
+        {
+            if (!ToolSession.TryGetActiveRoot(out var root)) return;
+            var component = root.GetComponent<ClickRecolor>();
+            var applied = PresetApply.FindForRange(component, PresetRangeField.Alive(ToolSession.PresetTargets, root));
+            if (!PresetApply.CanSwapColors(applied, s_preset.colors, s_preset.id)) return;
+            ToolPanelOverlay.FinishDrag();
+            if (PresetApply.SwapColors(component, applied, from, to)) SceneView.RepaintAll();
         }
 
         /// <summary>
@@ -438,7 +570,7 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
                     s_dropStyle.normal.textColor = Color.black;
                 }
                 EditorGUI.DrawRect(rect, hovering ? new Color(0.62f, 0.82f, 1f) : Color.white);
-                var textRect = new Rect(rect.x + 4f, rect.y, rect.width - 4f - DropArrowWidth, rect.height);
+                var textRect = new Rect(rect.x + DropTextInset, rect.y, rect.width - DropTextInset - DropArrowWidth, rect.height);
                 GUI.Label(textRect, new GUIContent(text, s_rangeTooltip), s_dropStyle);
                 GUI.Label(new Rect(rect.xMax - DropArrowWidth, rect.y, DropArrowWidth, rect.height), "▾", s_dropStyle);
             }
@@ -538,19 +670,20 @@ namespace Nekoare.ClickRecolor.Editor.SceneTool
 
         /// <summary>
         /// 色見本を 1 つ描き、押されたら true。押せないときはボタンにせず、理由をツールチップに持つラベルにする
-        /// （無効にしたボタンはツールチップが出ないことがあり、押せない理由を伝えられない）
+        /// （無効にしたボタンはツールチップが出ないことがあり、押せない理由を伝えられない）。
+        /// draggable なら、押せないときも薄くせず tooltip を出す（ドラッグはできるため）
         /// </summary>
-        internal static bool DrawSwatch(Rect rect, Color color, string tooltip)
+        internal static bool DrawSwatch(Rect rect, Color color, string tooltip, bool draggable = false)
         {
             bool canApply = s_destination.CanApply;
             bool clicked = false;
             // 左ボタンだけを見る（GUI.Button は右ボタンでも押されたことになり、消すつもりの右クリックで色が入る）
             if (canApply) clicked = GUI.Button(rect, new GUIContent(string.Empty, tooltip)) && Event.current.button == 0;
-            else GUI.Label(rect, new GUIContent(string.Empty, DisabledReason()));
+            else GUI.Label(rect, new GUIContent(string.Empty, draggable ? tooltip : DisabledReason()));
             if (Event.current.type == EventType.Repaint)
             {
                 var inner = new Rect(rect.x + 3f, rect.y + 3f, rect.width - 6f, rect.height - 6f);
-                EditorGUI.DrawRect(inner, new Color(color.r, color.g, color.b, canApply ? 1f : DisabledAlpha));
+                EditorGUI.DrawRect(inner, new Color(color.r, color.g, color.b, canApply || draggable ? 1f : DisabledAlpha));
             }
             return clicked;
         }
